@@ -1,0 +1,1192 @@
+"""Multi-engine 3D tool discovery and capability registry (`o3d.engines.registry`).
+
+Strict invariants:
+  * Zero `bpy`, `unreal`, or `hou` imports in this package (all external DCCs run out-of-process).
+  * Zero hardcoded user paths or drive letters: discovery uses env vars, user config, PATH,
+    O3D_HOME portable dirs, Windows registry, and dynamic fixed-drive probing.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from typing import Any
+
+from o3d.config import O3DConfig, discover_blender, get_config, load_user_config
+from o3d.run_queue import slot as queue_slot
+
+DEFAULT_SMOKE_TTL_SEC = 24.0 * 3600.0
+
+# Capabilities stripped when Houdini is running on a free Apprentice license.
+HOUDINI_APPRENTICE_BLOCKED_CAPABILITIES: tuple[str, ...] = (
+    "solaris_karma_usd",
+    "usd_export",
+    "abc_export",
+    "fbx_export",
+    "karma_render",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class EngineCapability:
+    """Declarative capability & routing profile for a 3D engine or toolchain."""
+
+    id: str
+    name: str
+    category: str  # dcc | realtime | ai3d | material | geometry | physics | cad | render | photogrammetry | gs3d
+    license: str
+    domains: tuple[str, ...]
+    capabilities: tuple[str, ...]
+    strengths: tuple[str, ...]
+    weaknesses: tuple[str, ...]
+    headless: bool
+    vram_min_gb: float = 0.0
+    is_open_source: bool = True
+    requires_external_account: bool = False
+    install_hint: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "category": self.category,
+            "license": self.license,
+            "domains": list(self.domains),
+            "capabilities": list(self.capabilities),
+            "strengths": list(self.strengths),
+            "weaknesses": list(self.weaknesses),
+            "headless": self.headless,
+            "vram_min_gb": self.vram_min_gb,
+            "is_open_source": self.is_open_source,
+            "requires_external_account": self.requires_external_account,
+            "install_hint": self.install_hint,
+        }
+
+
+ENGINE_CATALOG: dict[str, EngineCapability] = {
+    spec.id: spec
+    for spec in (
+        EngineCapability(
+            id="hunyuan3d",
+            name="Hunyuan3D-2mini (Local AI-3D)",
+            category="ai3d",
+            license="Tencent Hunyuan3D Open Weights",
+            domains=("D2", "D1", "D3", "D5"),
+            capabilities=("ai3d_mesh_gen", "image_to_3d", "hero_asset_gen"),
+            strengths=(
+                "Generates organic & hard-surface high-detail 3D meshes from images locally on 8-12GB GPUs",
+                "Zero MSVC C++ compilation required for shape generation (pure PyTorch DiT turbo)",
+            ),
+            weaknesses=(
+                "Shape-only without custom rasterizer; pair with Material Maker / PBR extractor / xatlas",
+            ),
+            headless=True,
+            vram_min_gb=6.0,
+            is_open_source=True,
+            install_hint="Provision <O3D_HOME>/venv-ai3d with Hunyuan3D-2 and tencent/Hunyuan3D-2mini weights via HF_ENDPOINT=https://hf-mirror.com",
+        ),
+        EngineCapability(
+            id="material_maker",
+            name="Material Maker",
+            category="material",
+            license="MIT",
+            domains=("D1", "D2", "D5"),
+            capabilities=("procedural_pbr", "texture_authoring", "tileable_maps"),
+            strengths=(
+                "Open-source Substance Designer equivalent with headless CLI (--export-material)",
+                "Direct export presets for Blender, Godot, Unreal, and Unity PBR maps",
+            ),
+            weaknesses=("Procedural graph authoring; use pbr_extractor for photo-to-PBR conversion",),
+            headless=True,
+            vram_min_gb=0.5,
+            is_open_source=True,
+            install_hint="Download RodZill4/material-maker portable release into <O3D_HOME>/tools/material_maker",
+        ),
+        EngineCapability(
+            id="pbr_extractor",
+            name="Omni3D Photo-to-PBR (OpenCV/NumPy)",
+            category="material",
+            license="MIT / Apache-2.0",
+            domains=("D1", "D2", "D5", "D7"),
+            capabilities=("photo_to_pbr", "normal_map_gen", "roughness_ao_gen"),
+            strengths=(
+                "Zero-GPU instant generation of Normal, Height, Roughness, and AO maps from any photo/albedo",
+                "100% deterministic and offline",
+            ),
+            weaknesses=("Heuristic photometric estimation rather than full procedural node synthesis",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="uv pip install opencv-python-headless numpy pillow",
+        ),
+        EngineCapability(
+            id="pymeshlab",
+            name="PyMeshLab (MeshLab Engine)",
+            category="geometry",
+            license="GPL-3.0 (external wheel)",
+            domains=("D2", "D6", "D7"),
+            capabilities=("mesh_repair_remesh", "poisson_reconstruct", "decimation", "ao_bake"),
+            strengths=(
+                "Industrial Screened Poisson reconstruction, isotropic remeshing, quadric decimation, hole closing",
+                "10x faster headless batch geometry hygiene than opening a full DCC",
+            ),
+            weaknesses=("No scene lighting/animation; strictly geometry processing",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="uv pip install pymeshlab",
+        ),
+        EngineCapability(
+            id="open3d",
+            name="Open3D",
+            category="geometry",
+            license="MIT",
+            domains=("D6", "D7", "D2"),
+            capabilities=("pointcloud_tsdf", "icp_registration", "mesh_repair_remesh"),
+            strengths=(
+                "Fast point-cloud denoising, ICP registration, TSDF volumetric fusion, and normal estimation",
+            ),
+            weaknesses=("Not a cinematic look-dev renderer",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="uv pip install open3d",
+        ),
+        EngineCapability(
+            id="build123d",
+            name="Build123d (OpenCASCADE BREP CAD)",
+            category="cad",
+            license="Apache-2.0 / LGPL-2.1-with-exception",
+            domains=("D6", "D1"),
+            capabilities=("parametric_cad", "step_export", "watertight_stl", "simready_urdf_usd"),
+            strengths=(
+                "Exact NURBS/BREP parametric industrial CAD (ISO-10303-21 .step) with sub-millimeter tolerances",
+                "Pairs directly with manifold3d + CoACD + OpenUSD for 3D printing and SimReady robotics",
+            ),
+            weaknesses=("Not for organic sculpting or character animation",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="uv pip install build123d manifold3d coacd usd-core",
+        ),
+        EngineCapability(
+            id="freecad",
+            name="FreeCAD (FreeCADCmd)",
+            category="cad",
+            license="LGPL-2.0+",
+            domains=("D6",),
+            capabilities=("cad_interop", "bim_ifc", "step_export"),
+            strengths=("Broad STEP/IGES/IFC/BIM import-export and interactive CAD inspection",),
+            weaknesses=("Heavier than Build123d for pure Python parametric scripting",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="winget install FreeCAD.FreeCAD",
+        ),
+        EngineCapability(
+            id="mujoco",
+            name="MuJoCo 4 (Physics & Robotics Simulator)",
+            category="physics",
+            license="Apache-2.0",
+            domains=("D6", "D4"),
+            capabilities=("physics_robotics_sim", "rigid_body_sim", "contact_dynamics", "urdf_sim"),
+            strengths=(
+                "High-precision real-time multi-body contact dynamics, URDF/MJCF robotics, headless offscreen render",
+                "Zero Blender overhead for engineering physics & trajectory validation",
+            ),
+            weaknesses=("Not designed for film pyro/smoke/water VFX (use Houdini or Blender)",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="uv pip install mujoco",
+        ),
+        EngineCapability(
+            id="mitsuba",
+            name="Mitsuba 3 (Differentiable Path Tracer)",
+            category="render",
+            license="BSD-3-Clause",
+            domains=("D1", "D5", "D7"),
+            capabilities=("spectral_path_tracing", "differentiable_render", "offline_render_no_blender"),
+            strengths=(
+                "Physically-based spectral & CUDA/Scalar path tracing directly from Python without Blender",
+                "Supports inverse/differentiable rendering and physically accurate caustics/materials",
+            ),
+            weaknesses=("No GUI timeline editor or character rigging",),
+            headless=True,
+            vram_min_gb=2.0,
+            is_open_source=True,
+            install_hint="uv pip install mitsuba",
+        ),
+        EngineCapability(
+            id="pycolmap",
+            name="pycolmap (COLMAP SfM Photogrammetry)",
+            category="photogrammetry",
+            license="BSD-3-Clause",
+            domains=("D7",),
+            capabilities=("sfm_photogrammetry", "camera_pose_estimation", "sparse_reconstruction"),
+            strengths=(
+                "Gold-standard Structure-from-Motion camera calibration & sparse point clouds directly in Python",
+                "Feeds directly into Brush 3DGS without manual C++ compilation",
+            ),
+            weaknesses=("CPU feature matching can be slower on 500+ 4K photo sets",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="uv pip install pycolmap",
+        ),
+        EngineCapability(
+            id="brush",
+            name="Brush (Rust/WGPU 3DGS Trainer & Viewer)",
+            category="gs3d",
+            license="Apache-2.0",
+            domains=("D7",),
+            capabilities=("gs3d_training", "gs3d_viewer", "ply_splat_export"),
+            strengths=(
+                "Native WGPU/Vulkan 3D Gaussian Splatting trainer on Windows with zero CUDA C++ build issues",
+                "Outputs standard .ply splats consumed by o3d gs3d WebGPU showroom",
+            ),
+            weaknesses=("Requires COLMAP camera poses for real-world photo datasets",),
+            headless=True,
+            vram_min_gb=4.0,
+            is_open_source=True,
+            install_hint="Download ArthurBrussee/brush Windows release into <O3D_HOME>/tools/brush",
+        ),
+        EngineCapability(
+            id="godot",
+            name="Godot Engine 4",
+            category="realtime",
+            license="MIT",
+            domains=("D2", "D5", "D7"),
+            capabilities=("realtime_lightweight", "gltf_validation", "interactive_app", "web_game_export"),
+            strengths=(
+                "MIT-licensed lightweight (<100MB) Vulkan Forward+ real-time engine with --headless CLI",
+                "Instant glTF/GLB validation, interactive 3D showrooms, and stylized shaders without UE5 footprint",
+            ),
+            weaknesses=("Less suited than UE5 for massive Nanite open worlds or film-grade Lumen GI",),
+            headless=True,
+            vram_min_gb=1.0,
+            is_open_source=True,
+            install_hint="Download godotengine/godot win64 release into <O3D_HOME>/tools/godot",
+        ),
+        EngineCapability(
+            id="unreal",
+            name="Unreal Engine 5 (UE5)",
+            category="realtime",
+            license="Unreal Engine EULA (Free < $1M revenue)",
+            domains=("D1", "D2", "D4", "D7"),
+            capabilities=(
+                "realtime_aaa_cinematic",
+                "nanite_lumen_worlds",
+                "archviz_realtime",
+                "usd_stage_assembly",
+                "movie_render_queue",
+            ),
+            strengths=(
+                "Unmatched real-time Nanite virtualized geometry, Lumen global illumination, and Movie Render Queue",
+                "Headless Python automation via UnrealEditor-Cmd.exe -ExecutePythonScript",
+            ),
+            weaknesses=("~50GB install footprint; requires Epic Games Launcher login to download engine binaries",),
+            headless=True,
+            vram_min_gb=8.0,
+            is_open_source=False,
+            requires_external_account=True,
+            install_hint="Open Epic Games Launcher (direct CDN without proxy) -> Unreal Engine -> Install UE 5.x",
+        ),
+        EngineCapability(
+            id="houdini",
+            name="SideFX Houdini (hython / Solaris Karma)",
+            category="dcc",
+            license="SideFX Apprentice (Free non-commercial) / Indie / FX",
+            domains=("D4", "D1", "D2", "D5"),
+            capabilities=(
+                "vfx_pyro_fluid_rbd",
+                "procedural_hda_modeling",
+                "openvdb_generation",
+                "heightfield_terrain",
+                "vellum_cloth",
+                "pop_particles",
+                "obj_export",
+                "solaris_karma_usd",
+                "voronoi_fracture",
+            ),
+            strengths=(
+                "Industry standard for HeightField terrain erosion, procedural SOP/HDA modeling, Pyro/FLIP/RBD/Vellum/POP VFX, and OpenVDB generation",
+                "Watermark-free HeightField/VDB/OBJ/JSON/Vellum/POP on Apprentice; native OpenUSD Solaris/Karma on Indie/Core/FX",
+            ),
+            weaknesses=(
+                "Requires free SideFX account login; Apprentice edition blocks USD/ABC/FBX export and watermarks Karma/Mantra",
+            ),
+            headless=True,
+            vram_min_gb=4.0,
+            is_open_source=False,
+            requires_external_account=True,
+            install_hint="Sign in at https://www.sidefx.com/products/houdini-apprentice/ -> download SideFX Launcher -> install Houdini Apprentice",
+        ),
+        EngineCapability(
+            id="nvidia_warp",
+            name="NVIDIA Warp (GPU Python Physics / MPM / Fluid / Cloth)",
+            category="physics",
+            license="Apache-2.0",
+            domains=("D4", "D6", "D1"),
+            capabilities=(
+                "gpu_physics_sim",
+                "vfx_pyro_fluid_rbd",
+                "vellum_cloth",
+                "pop_particles",
+                "openvdb_generation",
+            ),
+            strengths=(
+                "Pure-Python Apache-2.0 GPU/CPU differentiable physics (MPM, FLIP, cloth, granular, FEM) with zero commercial export locks",
+                "Exports watermark-free .obj, .vdb, and Float32 velocity caches directly from Python at 20-50x CPU speed on CUDA GPUs",
+            ),
+            weaknesses=("Code-first kernel authoring without a visual SOP graph UI",),
+            headless=True,
+            vram_min_gb=2.0,
+            is_open_source=True,
+            install_hint="pip install warp-lang",
+        ),
+        EngineCapability(
+            id="instant_meshes",
+            name="Instant Meshes (Field-Aligned Auto-Quad Retopology)",
+            category="geometry",
+            license="BSD-3-Clause",
+            domains=("D2", "D3", "D1"),
+            capabilities=("quad_retopology", "mesh_repair_remesh"),
+            strengths=(
+                "Fast BSD-licensed headless CLI automatic quad-dominant retopology ideal for AI-3D/sculpted meshes prior to UV & rigging",
+            ),
+            weaknesses=("No UV unwrapping or PBR texture baking; pair with xatlas/Blender cage baking",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="Place Instant Meshes binary into <O3D_HOME>/tools/instant_meshes or PATH",
+        ),
+        EngineCapability(
+            id="natron",
+            name="Natron (Node-Based 32-bit Multi-Layer OpenEXR Compositor)",
+            category="compositing",
+            license="GPL-2.0 (isolated subprocess)",
+            domains=("D1", "D4", "D5"),
+            capabilities=("compositor_exr", "aces_di_grading"),
+            strengths=(
+                "Open-source Nuke-style node compositor with NatronRenderer headless CLI, native 32-bit Multi-Layer EXR & OpenColorIO ACES",
+            ),
+            weaknesses=("Requires NatronRenderer binary; use built-in `o3d comp grade` for zero-dependency EXR AOV grading",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="Install Natron and add NatronRenderer to PATH or <O3D_HOME>/tools/natron",
+        ),
+        EngineCapability(
+            id="blender",
+            name="Blender (Cycles / EEVEE / Grease Pencil)",
+            category="dcc",
+            license="GPL-3.0 (isolated subprocess)",
+            domains=("D1", "D2", "D3", "D4", "D5", "D6", "D7"),
+            capabilities=(
+                "generalist_dcc_render",
+                "character_lipsync_rig",
+                "grease_pencil_npr",
+                "cage_baking",
+                "compositor_exr",
+                "usd_stage_assembly",
+            ),
+            strengths=(
+                "Best all-in-one open-source DCC for Cycles OptiX look-dev, Grease Pencil NPR, character rigging/retarging, and EXR compositing",
+            ),
+            weaknesses=(
+                "Inferior to Build123d for exact BREP CAD, slower than PyMeshLab for bulk mesh repair, weaker than Houdini for heavy Pyro/FLIP, and lacks UE5 Nanite/Lumen",
+            ),
+            headless=True,
+            vram_min_gb=2.0,
+            is_open_source=True,
+            install_hint="Install Blender >= 4.2 or set O3D_BLENDER",
+        ),
+    )
+}
+
+
+def _fixed_drives() -> list[Path]:
+    if sys.platform != "win32":
+        return [Path("/")]
+    drives: list[Path] = []
+    for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+        p = Path(f"{letter}:\\")
+        if p.exists():
+            drives.append(p)
+    return drives
+
+
+def _find_portable_exe(cfg: O3DConfig, tool_dir_name: str, patterns: tuple[str, ...], bin_names: tuple[str, ...]) -> Path | None:
+    exts = (".exe", ".cmd", ".bat", "") if sys.platform == "win32" else ("",)
+    for bname in bin_names:
+        for ext in exts:
+            cand = cfg.bin_dir / f"{bname}{ext}"
+            if cand.is_file():
+                return cand
+    tdir = cfg.tools_dir / tool_dir_name
+    if tdir.is_dir():
+        for pat in patterns:
+            hits = sorted(tdir.rglob(pat))
+            if hits:
+                return hits[0]
+    for bname in bin_names:
+        hit = shutil.which(bname)
+        if hit:
+            return Path(hit)
+    return None
+
+
+def discover_unreal(user_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Discover Unreal Engine 5 (`UnrealEditor-Cmd.exe`) and Epic Games Launcher without hardcoding drives."""
+    ucfg = user_cfg if user_cfg is not None else load_user_config()
+    candidates: list[Path] = []
+    env_ue = os.environ.get("O3D_UE_PATH", "").strip() or os.environ.get("UE_ROOT", "").strip()
+    if env_ue:
+        p = Path(env_ue).expanduser()
+        candidates.append(p if p.is_file() else p / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe")
+    cfg_ue = str(ucfg.get("unreal_exe") or "").strip()
+    if cfg_ue:
+        candidates.append(Path(cfg_ue).expanduser())
+
+    which_ue = shutil.which("UnrealEditor-Cmd") or shutil.which("UnrealEditor-Cmd.exe")
+    if which_ue:
+        candidates.append(Path(which_ue))
+
+    if sys.platform == "win32":
+        # 1. Read Epic Games LauncherInstalled.dat (covers any custom drive/folder)
+        prog_data = os.environ.get("PROGRAMDATA", "").strip()
+        if prog_data:
+            dat_path = Path(prog_data) / "Epic" / "UnrealEngineLauncher" / "LauncherInstalled.dat"
+            if dat_path.is_file():
+                try:
+                    dat = json.loads(dat_path.read_text(encoding="utf-8"))
+                    for item in dat.get("InstallationList") or []:
+                        if not isinstance(item, dict):
+                            continue
+                        app_name = str(item.get("AppName") or "")
+                        loc = str(item.get("InstallLocation") or "").strip()
+                        if loc and (app_name.startswith("UE_5") or str(item.get("NamespaceId")) == "ue"):
+                            lp = Path(loc)
+                            candidates.append(lp / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe")
+                            candidates.append(lp / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe")
+                except Exception:
+                    pass
+
+        # 2. Scan common UE5 directories across fixed drives
+        for drv in _fixed_drives():
+            for base in (drv / "Program Files" / "Epic Games", drv / "Epic Games", drv / "EpicGames", drv / "UnrealEngine", drv / "ue5", drv):
+                if base.is_dir():
+                    for ue_dir in sorted(base.glob("UE_5*"), reverse=True):
+                        candidates.append(ue_dir / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe")
+                        candidates.append(ue_dir / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe")
+    else:
+        for base in (Path("/opt/UnrealEngine"), Path.home() / "UnrealEngine"):
+            if base.is_dir():
+                candidates.append(base / "Engine" / "Binaries" / "Linux" / "UnrealEditor-Cmd")
+
+    exe_found: Path | None = next((c for c in candidates if c.is_file()), None)
+
+    launcher_found: Path | None = None
+    if sys.platform == "win32":
+        for drv in _fixed_drives():
+            for lp in (
+                drv / "Program Files (x86)" / "Epic Games" / "Launcher" / "Portal" / "Binaries" / "Win64" / "EpicGamesLauncher.exe",
+                drv / "Program Files" / "Epic Games" / "Launcher" / "Portal" / "Binaries" / "Win64" / "EpicGamesLauncher.exe",
+            ):
+                if lp.is_file():
+                    launcher_found = lp
+                    break
+            if launcher_found:
+                break
+
+    version = None
+    if exe_found:
+        for part in exe_found.parts:
+            if part.upper().startswith("UE_"):
+                version = part[3:]
+                break
+
+    return {
+        "found": exe_found is not None,
+        "path": str(exe_found) if exe_found else None,
+        "version": version,
+        "launcher_found": launcher_found is not None,
+        "launcher_path": str(launcher_found) if launcher_found else None,
+        "status": "ready" if exe_found else ("launcher_installed_awaiting_engine" if launcher_found else "not_installed"),
+    }
+
+
+def discover_houdini(user_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Discover SideFX Houdini (`hython`, `husk`, `houdini`) and SideFX Launcher."""
+    ucfg = user_cfg if user_cfg is not None else load_user_config()
+    hython_cands: list[Path] = []
+    husk_cands: list[Path] = []
+
+    env_hfs = os.environ.get("O3D_HOUDINI_PATH", "").strip() or os.environ.get("HFS", "").strip()
+    if env_hfs:
+        p = Path(env_hfs).expanduser()
+        if p.is_file():
+            hython_cands.append(p)
+            husk_cands.append(p.with_name("husk.exe" if sys.platform == "win32" else "husk"))
+        else:
+            hython_cands.append(p / "bin" / ("hython.exe" if sys.platform == "win32" else "hython"))
+            husk_cands.append(p / "bin" / ("husk.exe" if sys.platform == "win32" else "husk"))
+
+    cfg_h = str(ucfg.get("houdini_hython") or "").strip()
+    if cfg_h:
+        hython_cands.append(Path(cfg_h).expanduser())
+
+    for name in ("hython", "hython.exe"):
+        hit = shutil.which(name)
+        if hit:
+            hython_cands.append(Path(hit))
+    for name in ("husk", "husk.exe"):
+        hit = shutil.which(name)
+        if hit:
+            husk_cands.append(Path(hit))
+
+    launcher_found: Path | None = None
+    if sys.platform == "win32":
+        # 1. Probe Windows Uninstall registry for custom-location Houdini / Launcher installs
+        try:
+            import winreg
+
+            for hive, subkey in (
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+                (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+            ):
+                try:
+                    with winreg.OpenKey(hive, subkey) as key:
+                        for idx in range(winreg.QueryInfoKey(key)[0]):
+                            try:
+                                cname = winreg.EnumKey(key, idx)
+                                with winreg.OpenKey(key, cname) as child:
+                                    dname = ""
+                                    iloc = ""
+                                    dicon = ""
+                                    try:
+                                        dname = str(winreg.QueryValueEx(child, "DisplayName")[0])
+                                    except OSError:
+                                        pass
+                                    if "houdini" not in dname.lower() and "sidefx" not in dname.lower():
+                                        continue
+                                    try:
+                                        iloc = str(winreg.QueryValueEx(child, "InstallLocation")[0]).strip().strip('"')
+                                    except OSError:
+                                        pass
+                                    try:
+                                        dicon = str(winreg.QueryValueEx(child, "DisplayIcon")[0]).split(",")[0].strip().strip('"')
+                                    except OSError:
+                                        pass
+                                    for raw_p in (iloc, str(Path(dicon).parent) if dicon else ""):
+                                        if not raw_p:
+                                            continue
+                                        p = Path(raw_p)
+                                        if (p / "bin" / "hython.exe").is_file():
+                                            hython_cands.append(p / "bin" / "hython.exe")
+                                            husk_cands.append(p / "bin" / "husk.exe")
+                                        elif (p.parent / "bin" / "hython.exe").is_file():
+                                            hython_cands.append(p.parent / "bin" / "hython.exe")
+                                            husk_cands.append(p.parent / "bin" / "husk.exe")
+                                        for lc in (p / "bin" / "houdini_launcher.exe", p / "Launcher" / "bin" / "houdini_launcher.exe"):
+                                            if lc.is_file() and launcher_found is None:
+                                                launcher_found = lc
+                                        if p.name.lower().startswith("houdini_launcher") and p.is_file() and launcher_found is None:
+                                            launcher_found = p
+                            except OSError:
+                                continue
+                except OSError:
+                    continue
+        except ImportError:
+            pass
+
+        # 2. Scan standard and root-level custom Houdini directories across fixed drives
+        for drv in _fixed_drives():
+            for base in (
+                drv / "Program Files" / "Side Effects Software",
+                drv / "Side Effects Software",
+                drv / "Houdini",
+                drv,
+            ):
+                if not base.is_dir():
+                    continue
+                if (base / "bin" / "hython.exe").is_file():
+                    hython_cands.append(base / "bin" / "hython.exe")
+                    husk_cands.append(base / "bin" / "husk.exe")
+                for hdir in sorted(base.glob("Houdini*"), reverse=True):
+                    hython_cands.append(hdir / "bin" / "hython.exe")
+                    husk_cands.append(hdir / "bin" / "husk.exe")
+                    l_sub = hdir / "Launcher" / "bin" / "houdini_launcher.exe"
+                    if l_sub.is_file() and launcher_found is None:
+                        launcher_found = l_sub
+                lpath = base / "Launcher" / "bin" / "houdini_launcher.exe"
+                if lpath.is_file() and launcher_found is None:
+                    launcher_found = lpath
+    else:
+        for base in (Path("/opt"), Path("/Applications/Houdini")):
+            if base.is_dir():
+                for hdir in sorted(base.glob("hfs*"), reverse=True):
+                    hython_cands.append(hdir / "bin" / "hython")
+                    husk_cands.append(hdir / "bin" / "husk")
+
+    def _is_valid_houdini_hython(exe: Path) -> bool:
+        if not exe.is_file():
+            return False
+        hfs = exe.parent.parent
+        # Verify embedded Python stdlib was extracted so hython can actually boot
+        py_dirs = list(hfs.glob("python*"))
+        return any((pd / "Lib" / "encodings").is_dir() or (pd / "lib").is_dir() for pd in py_dirs)
+
+    hython_exe = next((c for c in hython_cands if _is_valid_houdini_hython(c)), None)
+    husk_exe = next((c for c in husk_cands if c.is_file()), None)
+    if hython_exe and not husk_exe:
+        sibling = hython_exe.with_name("husk.exe" if sys.platform == "win32" else "husk")
+        if sibling.is_file():
+            husk_exe = sibling
+
+    version = None
+    if hython_exe:
+        for part in hython_exe.parts:
+            if part.lower().startswith("houdini "):
+                version = part.split(" ", 1)[1].strip()
+                break
+
+    return {
+        "found": hython_exe is not None,
+        "hython_path": str(hython_exe) if hython_exe else None,
+        "husk_path": str(husk_exe) if husk_exe else None,
+        "version": version,
+        "launcher_found": launcher_found is not None,
+        "launcher_path": str(launcher_found) if launcher_found else None,
+        "download_portal": "https://www.sidefx.com/products/houdini-apprentice/",
+        "status": "ready" if hython_exe else ("launcher_installed_awaiting_engine" if launcher_found else "not_installed"),
+    }
+
+
+def discover_ai3d_python(cfg: O3DConfig, user_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Discover the isolated AI-3D Python environment (for Hunyuan3D-2mini / TRELLIS / TripoSG)."""
+    ucfg = user_cfg if user_cfg is not None else load_user_config()
+    candidates: list[Path] = []
+    env_py = os.environ.get("O3D_AI3D_PYTHON", "").strip()
+    if env_py:
+        candidates.append(Path(env_py).expanduser())
+    cfg_py = str(ucfg.get("ai3d_python") or "").strip()
+    if cfg_py:
+        candidates.append(Path(cfg_py).expanduser())
+
+    rel = Path("Scripts/python.exe") if sys.platform == "win32" else Path("bin/python")
+    candidates.append(cfg.home / "venv-ai3d" / rel)
+    candidates.append(Path(sys.executable))
+
+    for py in candidates:
+        if not py.is_file():
+            continue
+        # Quick zero-import probe: check if hy3dgen exists in site-packages or .pth / repo
+        repo_dir = cfg.tools_dir / "Hunyuan3D-2" / "hy3dgen"
+        pth_exists = (py.parent.parent / "Lib" / "site-packages" / "_hunyuan3d2.pth").is_file()
+        if py == Path(sys.executable):
+            if importlib.util.find_spec("hy3dgen") is not None:
+                return {"found": True, "python": str(py), "repo": str(repo_dir) if repo_dir.is_dir() else None}
+        elif pth_exists or repo_dir.is_dir():
+            return {"found": True, "python": str(py), "repo": str(repo_dir) if repo_dir.is_dir() else None}
+    return {"found": False, "python": None, "repo": None}
+
+
+def discover_freecad() -> dict[str, Any]:
+    for name in ("FreeCADCmd", "FreeCADCmd.exe", "freecadcmd"):
+        hit = shutil.which(name)
+        if hit:
+            return {"found": True, "path": hit}
+    if sys.platform == "win32":
+        for drv in _fixed_drives():
+            for base in (drv / "Program Files", drv / "Program Files (x86)"):
+                if base.is_dir():
+                    for d in sorted(base.glob("FreeCAD*"), reverse=True):
+                        exe = d / "bin" / "FreeCADCmd.exe"
+                        if exe.is_file():
+                            return {"found": True, "path": str(exe)}
+    return {"found": False, "path": None}
+
+
+def _smoke_cache_path(cfg: O3DConfig) -> Path:
+    return cfg.cache_dir / "engine_smoke.json"
+
+
+def load_smoke_cache(cfg: O3DConfig | None = None) -> dict[str, dict[str, Any]]:
+    """Load persisted headless smoke-test results from `<O3D_HOME>/cache/engine_smoke.json`."""
+    resolved = cfg or get_config(force_reload=False, probe_blender=False)
+    path = _smoke_cache_path(resolved)
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and isinstance(raw.get("engines"), dict):
+            return {str(k): dict(v) for k, v in raw["engines"].items() if isinstance(v, dict)}
+        if isinstance(raw, dict):
+            return {str(k): dict(v) for k, v in raw.items() if isinstance(v, dict)}
+    except Exception:
+        return {}
+    return {}
+
+
+def save_smoke_cache(entries: dict[str, dict[str, Any]], cfg: O3DConfig | None = None) -> Path:
+    """Atomically save headless smoke-test cache under `<O3D_HOME>/cache/engine_smoke.json`."""
+    resolved = cfg or get_config(force_reload=False, probe_blender=False)
+    path = _smoke_cache_path(resolved)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema_version": 1,
+        "updated_at": time.time(),
+        "engines": entries,
+    }
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
+def _engine_probe_exe_key(info: dict[str, Any]) -> str:
+    return str(info.get("path") or info.get("hython_path") or info.get("python") or "")
+
+
+def _is_smoke_entry_fresh(
+    entry: dict[str, Any] | None,
+    *,
+    expected_path: str,
+    ttl_sec: float = DEFAULT_SMOKE_TTL_SEC,
+    now: float | None = None,
+) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    checked_at = entry.get("checked_at")
+    if not isinstance(checked_at, (int, float)):
+        return False
+    cur_t = time.time() if now is None else float(now)
+    if (cur_t - float(checked_at)) > float(ttl_sec):
+        return False
+    cached_path = str(entry.get("path") or "")
+    if expected_path and cached_path and os.path.normcase(cached_path) != os.path.normcase(expected_path):
+        return False
+    return True
+
+
+def _run_smoke_subprocess(cmd: list[str], *, timeout_sec: float = 25.0) -> subprocess.CompletedProcess[str]:
+    kwargs: dict[str, Any] = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": float(timeout_sec),
+    }
+    if sys.platform == "win32":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return subprocess.run(cmd, **kwargs)
+
+
+def _minimal_material_maker_ptex() -> dict[str, Any]:
+    """Minimal valid Material Maker .ptex graph for a 64x64 headless export smoke probe."""
+    return {
+        "connections": [
+            {"from": "uniform_smoke", "from_port": 0, "to": "Material", "to_port": 0},
+        ],
+        "label": "Graph",
+        "name": "Graph",
+        "node_position": {"x": 0, "y": 0},
+        "nodes": [
+            {
+                "name": "Material",
+                "node_position": {"x": 200, "y": 0},
+                "parameters": {
+                    "albedo_color": {"a": 1, "b": 1, "g": 1, "r": 1, "type": "Color"},
+                    "ao": 1,
+                    "depth_scale": 0.5,
+                    "emission_energy": 1,
+                    "flags_transparent": False,
+                    "metallic": 0,
+                    "normal": 1,
+                    "roughness": 0.6,
+                    "size": 6,
+                },
+                "type": "material",
+            },
+            {
+                "name": "uniform_smoke",
+                "node_position": {"x": -120, "y": 0},
+                "parameters": {
+                    "color": {"a": 1, "b": 0.4, "g": 0.5, "r": 0.6, "type": "Color"},
+                },
+                "type": "uniform",
+            },
+        ],
+        "parameters": {},
+        "shortdesc": "o3d smoke probe",
+        "type": "graph",
+    }
+
+
+def _smoke_probe_single_engine(
+    eid: str,
+    info: dict[str, Any],
+    cfg: O3DConfig,
+    *,
+    timeout_sec: float = 25.0,
+) -> dict[str, Any]:
+    """Run an ultra-lightweight real headless smoke test for one installed engine."""
+    exe_key = _engine_probe_exe_key(info)
+    t0 = time.perf_counter()
+    now = time.time()
+
+    if not info.get("installed"):
+        return {
+            "engine": eid,
+            "path": exe_key,
+            "checked_at": now,
+            "ok": False,
+            "rc": None,
+            "duration_s": 0.0,
+            "detail": f"not_installed ({info.get('status', 'missing')})",
+            "license_tier": None,
+            "blocked_capabilities": [],
+            "license_note": None,
+        }
+
+    license_tier: str | None = None
+    blocked_capabilities: list[str] = []
+    license_note: str | None = None
+    ok = False
+    rc: int | None = None
+    detail = ""
+
+    try:
+        if eid == "houdini":
+            hython = str(info.get("hython_path") or info.get("path") or "")
+            with tempfile.TemporaryDirectory(prefix="o3d_smoke_hou_") as td:
+                out_obj = Path(td) / "smoke.obj"
+                code = (
+                    "import json, hou; "
+                    "obj = hou.node('/obj').createNode('geo', 'smoke_geo'); "
+                    "box = obj.createNode('box', 'smoke_box'); "
+                    f"box.geometry().saveToFile({str(out_obj)!r}); "
+                    "lic = str(hou.licenseCategory().name()) if hasattr(hou, 'licenseCategory') else 'Unknown'; "
+                    "print('O3D_HOU_SMOKE=' + json.dumps({'version': hou.applicationVersionString(), 'license': lic}))"
+                )
+                proc = _run_smoke_subprocess([hython, "-c", code], timeout_sec=max(timeout_sec, 45.0))
+                rc = proc.returncode
+                combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+                parsed_meta: dict[str, Any] = {}
+                for line in combined.splitlines():
+                    if "O3D_HOU_SMOKE=" in line:
+                        try:
+                            parsed_meta = json.loads(line.split("O3D_HOU_SMOKE=", 1)[1].strip())
+                        except Exception:
+                            parsed_meta = {}
+                lic_raw = str(parsed_meta.get("license") or "")
+                if "apprentice" in lic_raw.lower():
+                    license_tier = "apprentice"
+                    blocked_capabilities = list(HOUDINI_APPRENTICE_BLOCKED_CAPABILITIES)
+                    license_note = (
+                        "Houdini Apprentice detected: watermark-free HeightField/VDB/OBJ/JSON/Vellum/POP "
+                        "retained; USD/ABC/FBX export and Karma render capabilities stripped."
+                    )
+                elif lic_raw:
+                    license_tier = lic_raw.lower()
+                obj_ok = out_obj.is_file() and out_obj.stat().st_size > 16
+                ok = (rc == 0) and obj_ok
+                if ok:
+                    detail = f"hython ok (version={parsed_meta.get('version') or info.get('version')}, license={lic_raw or 'unknown'}, obj={out_obj.stat().st_size}B)"
+                else:
+                    detail = f"hython smoke failed (rc={rc}, obj_ok={obj_ok}): {combined.strip()[-260:]}"
+
+        elif eid == "material_maker":
+            mm_exe = str(info.get("path") or "")
+            with tempfile.TemporaryDirectory(prefix="o3d_smoke_mm_") as td:
+                ptex_p = Path(td) / "smoke.ptex"
+                out_dir = Path(td) / "out"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                ptex_p.write_text(json.dumps(_minimal_material_maker_ptex(), indent=2), encoding="utf-8")
+                cmd = [mm_exe, "--export-material", "--target", "Blender", "--size", "64", "-o", str(out_dir), str(ptex_p)]
+                proc = _run_smoke_subprocess(cmd, timeout_sec=max(timeout_sec, 30.0))
+                rc = proc.returncode
+                exported = [p for p in out_dir.glob("*") if p.is_file() and p.stat().st_size > 0]
+                ok = (rc == 0) and len(exported) > 0
+                if ok:
+                    detail = f"material_maker headless export ok ({len(exported)} map(s))"
+                else:
+                    err_tail = " ".join(((proc.stderr or "") + " " + (proc.stdout or "")).split())[-160:]
+                    detail = f"material_maker headless export failed (rc={rc}, maps={len(exported)}): {err_tail or 'process crashed'}"
+
+        elif eid == "blender":
+            bl_exe = str(info.get("path") or "")
+            with queue_slot(lane="blender", label="smoke:blender", queue_dir=cfg.queue_dir):
+                proc = _run_smoke_subprocess(
+                    [bl_exe, "--background", "--factory-startup", "--python-expr", "import bpy; print('O3D_SMOKE_OK', bpy.app.version_string)"],
+                    timeout_sec=max(timeout_sec, 30.0),
+                )
+            rc = proc.returncode
+            ok = (rc == 0) and ("O3D_SMOKE_OK" in (proc.stdout or ""))
+            detail = (proc.stdout or "").strip().splitlines()[-1] if ok else f"blender smoke failed (rc={rc}): {(proc.stderr or proc.stdout).strip()[-220:]}"
+
+        elif eid == "godot":
+            proc = _run_smoke_subprocess([str(info["path"]), "--headless", "--version"], timeout_sec=timeout_sec)
+            rc = proc.returncode
+            ok = rc == 0 and bool((proc.stdout or "").strip())
+            detail = f"godot ok ({(proc.stdout or '').strip()[:80]})" if ok else f"godot smoke failed (rc={rc})"
+
+        elif eid == "brush":
+            proc = _run_smoke_subprocess([str(info["path"]), "--help"], timeout_sec=timeout_sec)
+            rc = proc.returncode
+            ok = rc == 0
+            detail = "brush CLI ok" if ok else f"brush smoke failed (rc={rc})"
+
+        elif eid == "freecad":
+            proc = _run_smoke_subprocess([str(info["path"]), "--version"], timeout_sec=timeout_sec)
+            rc = proc.returncode
+            ok = rc == 0
+            detail = f"freecad ok ({(proc.stdout or '').strip()[:80]})" if ok else f"freecad smoke failed (rc={rc})"
+
+        elif eid == "hunyuan3d":
+            ai3d_py = str(info.get("python") or "")
+            proc = _run_smoke_subprocess(
+                [ai3d_py, "-c", "import torch, hy3dgen; print('O3D_SMOKE_OK', torch.__version__, 'cuda=' + str(torch.cuda.is_available()))"],
+                timeout_sec=max(timeout_sec, 35.0),
+            )
+            rc = proc.returncode
+            ok = (rc == 0) and ("O3D_SMOKE_OK" in (proc.stdout or ""))
+            detail = (proc.stdout or "").strip().splitlines()[-1] if ok else f"hunyuan3d import failed (rc={rc}): {(proc.stderr or proc.stdout).strip()[-220:]}"
+
+        elif eid == "unreal":
+            # Avoid heavy UE5 Editor cold boot during fast smoke probe; verify binary launches --help/-version cleanly.
+            proc = _run_smoke_subprocess([str(info["path"]), "-NullRHI", "-Unattended", "-Help"], timeout_sec=max(timeout_sec, 35.0))
+            rc = proc.returncode
+            ok = rc in (0, 1)  # UnrealEditor-Cmd -Help exits 0 or 1 depending on UE version
+            detail = f"unreal cmd reachable (rc={rc})" if ok else f"unreal smoke failed (rc={rc})"
+
+        elif eid in ("pymeshlab", "open3d", "build123d", "mujoco", "mitsuba", "pycolmap", "pbr_extractor"):
+            py_snippets = {
+                "pymeshlab": "import pymeshlab; ms = pymeshlab.MeshSet(); print('O3D_SMOKE_OK pymeshlab')",
+                "open3d": "import open3d as o3d; m = o3d.geometry.TriangleMesh.create_box(); print('O3D_SMOKE_OK', o3d.__version__, len(m.triangles))",
+                "build123d": "import build123d as b3d; box = b3d.Box(1,1,1); print('O3D_SMOKE_OK build123d vol=' + str(round(box.volume, 2)))",
+                "mujoco": "import mujoco; print('O3D_SMOKE_OK mujoco', mujoco.__version__)",
+                "mitsuba": "import mitsuba as mi; print('O3D_SMOKE_OK mitsuba', mi.variants()[:3])",
+                "pycolmap": "import pycolmap; print('O3D_SMOKE_OK pycolmap', getattr(pycolmap, '__version__', 'ok'))",
+                "pbr_extractor": "import cv2, numpy; print('O3D_SMOKE_OK cv2', cv2.__version__)",
+            }
+            proc = _run_smoke_subprocess([sys.executable, "-c", py_snippets[eid]], timeout_sec=timeout_sec)
+            rc = proc.returncode
+            ok = (rc == 0) and ("O3D_SMOKE_OK" in (proc.stdout or ""))
+            detail = (proc.stdout or "").strip().splitlines()[-1] if ok else f"{eid} import/op failed (rc={rc}): {(proc.stderr or proc.stdout).strip()[-220:]}"
+
+        else:
+            ok = True
+            rc = 0
+            detail = "static probe ok"
+    except subprocess.TimeoutExpired:
+        ok = False
+        rc = -1
+        detail = f"{eid} headless smoke probe timed out after {timeout_sec:.0f}s"
+    except Exception as exc:
+        ok = False
+        rc = -1
+        detail = f"{eid} headless smoke probe error: {type(exc).__name__}: {exc}"
+
+    return {
+        "engine": eid,
+        "path": exe_key,
+        "checked_at": now,
+        "ok": bool(ok),
+        "rc": rc,
+        "duration_s": round(time.perf_counter() - t0, 3),
+        "detail": detail,
+        "license_tier": license_tier,
+        "blocked_capabilities": blocked_capabilities,
+        "license_note": license_note,
+    }
+
+
+def _apply_smoke_and_license_overlay(
+    merged: dict[str, dict[str, Any]],
+    smoke_cache: dict[str, dict[str, Any]],
+    *,
+    ttl_sec: float = DEFAULT_SMOKE_TTL_SEC,
+) -> dict[str, dict[str, Any]]:
+    """Overlay fresh smoke-test results and license-boundary capability pruning onto engine probes."""
+    now = time.time()
+    for eid, info in merged.items():
+        base_caps = list(info.get("capabilities") or [])
+        exe_key = _engine_probe_exe_key(info)
+        entry = smoke_cache.get(eid)
+        fresh = _is_smoke_entry_fresh(entry, expected_path=exe_key, ttl_sec=ttl_sec, now=now) if info.get("installed") else False
+
+        blocked: list[str] = []
+        license_tier: str | None = None
+        license_note: str | None = None
+
+        if fresh and entry is not None:
+            smoke_ok = bool(entry.get("ok"))
+            info["smoke_verified"] = smoke_ok
+            info["smoke_status"] = "passed" if smoke_ok else "failed"
+            info["smoke_detail"] = entry.get("detail")
+            info["smoke_checked_at"] = entry.get("checked_at")
+            info["smoke_rc"] = entry.get("rc")
+            license_tier = entry.get("license_tier")
+            blocked = list(entry.get("blocked_capabilities") or [])
+            license_note = entry.get("license_note")
+            if not smoke_ok:
+                info["status"] = "smoke_failed"
+                info["usable"] = False
+            else:
+                info["usable"] = True
+        else:
+            info["smoke_verified"] = None
+            info["smoke_status"] = "unverified" if info.get("installed") else "not_installed"
+            info["smoke_detail"] = None
+            info["smoke_checked_at"] = None
+            info["smoke_rc"] = None
+            info["usable"] = bool(info.get("installed"))
+
+        # Even if license_tier was supplied directly in probe (e.g. unit test mocks), honor it.
+        if info.get("license_tier") and not license_tier:
+            license_tier = str(info["license_tier"])
+        if eid == "houdini" and license_tier == "apprentice" and not blocked:
+            blocked = list(HOUDINI_APPRENTICE_BLOCKED_CAPABILITIES)
+            license_note = license_note or (
+                "Houdini Apprentice: watermark-free HeightField/VDB/OBJ/JSON/Vellum/POP enabled; "
+                "USD/ABC/FBX export and Karma render stripped."
+            )
+
+        effective_caps = [c for c in base_caps if c not in blocked]
+        info["license_tier"] = license_tier
+        info["blocked_capabilities"] = blocked
+        info["effective_capabilities"] = effective_caps
+        info["license_note"] = license_note
+    return merged
+
+
+def run_engine_smoke_tests(
+    cfg: O3DConfig | None = None,
+    *,
+    engine_ids: list[str] | None = None,
+    force: bool = False,
+    ttl_sec: float = DEFAULT_SMOKE_TTL_SEC,
+    timeout_sec: float = 25.0,
+) -> dict[str, Any]:
+    """Execute lightweight real headless smoke probes for installed engines and cache results in O3D_HOME."""
+    resolved = cfg or get_config(force_reload=False, probe_blender=False)
+    base_probe = probe_all_engines(resolved, use_smoke_cache=False)
+    cache = load_smoke_cache(resolved)
+    now = time.time()
+
+    targets = [e for e in (engine_ids or list(base_probe.keys())) if e in base_probe]
+    results: dict[str, dict[str, Any]] = {}
+    tested_now: list[str] = []
+    reused_cache: list[str] = []
+
+    for eid in targets:
+        info = base_probe[eid]
+        if not info.get("installed"):
+            continue
+        exe_key = _engine_probe_exe_key(info)
+        existing = cache.get(eid)
+        if not force and _is_smoke_entry_fresh(existing, expected_path=exe_key, ttl_sec=ttl_sec, now=now):
+            results[eid] = dict(existing)
+            reused_cache.append(eid)
+            continue
+        res = _smoke_probe_single_engine(eid, info, resolved, timeout_sec=timeout_sec)
+        cache[eid] = res
+        results[eid] = res
+        tested_now.append(eid)
+
+    cache_path = save_smoke_cache(cache, resolved)
+    passed = [eid for eid, r in results.items() if r.get("ok")]
+    failed = [eid for eid, r in results.items() if not r.get("ok")]
+    return {
+        "ok": len(failed) == 0,
+        "cache_path": str(cache_path),
+        "ttl_sec": float(ttl_sec),
+        "tested_now": tested_now,
+        "reused_cache": reused_cache,
+        "passed": passed,
+        "failed": failed,
+        "results": results,
+    }
+
+
+def probe_all_engines(
+    cfg: O3DConfig | None = None,
+    *,
+    use_smoke_cache: bool = True,
+    smoke_ttl_sec: float = DEFAULT_SMOKE_TTL_SEC,
+) -> dict[str, dict[str, Any]]:
+    """Probe availability, cached smoke-test status, and license-filtered capabilities for every engine."""
+    cfg = cfg or get_config(force_reload=False, probe_blender=False)
+    ucfg = load_user_config(cfg.config_path)
+
+    bl_exe = discover_blender(user_cfg=ucfg)
+    ue_info = discover_unreal(ucfg)
+    hou_info = discover_houdini(ucfg)
+    ai3d_info = discover_ai3d_python(cfg, ucfg)
+    fc_info = discover_freecad()
+
+    godot_exe = _find_portable_exe(cfg, "godot", ("Godot*console*.exe", "Godot*.exe", "godot"), ("godot", "godot4"))
+    mm_exe = _find_portable_exe(cfg, "material_maker", ("material_maker.exe", "material_maker"), ("material_maker",))
+    brush_exe = _find_portable_exe(cfg, "brush", ("brush_app.exe", "brush*.exe", "brush"), ("brush", "brush_app"))
+    im_exe = _find_portable_exe(
+        cfg,
+        "instant_meshes",
+        ("Instant Meshes*.exe", "instant_meshes*.exe", "instant-meshes*"),
+        ("instant-meshes", "instant_meshes", "Instant Meshes"),
+    )
+    natron_exe = _find_portable_exe(
+        cfg,
+        "natron",
+        ("NatronRenderer*.exe", "NatronRenderer"),
+        ("NatronRenderer", "natronrenderer"),
+    )
+
+    py_checks = {
+        "pymeshlab": importlib.util.find_spec("pymeshlab") is not None,
+        "open3d": importlib.util.find_spec("open3d") is not None,
+        "build123d": importlib.util.find_spec("build123d") is not None,
+        "mujoco": importlib.util.find_spec("mujoco") is not None,
+        "mitsuba": importlib.util.find_spec("mitsuba") is not None,
+        "pycolmap": importlib.util.find_spec("pycolmap") is not None,
+        "nvidia_warp": importlib.util.find_spec("warp") is not None,
+        "pbr_extractor": (
+            importlib.util.find_spec("cv2") is not None and importlib.util.find_spec("numpy") is not None
+        ),
+    }
+
+    probes: dict[str, dict[str, Any]] = {
+        "blender": {"installed": bl_exe is not None, "path": str(bl_exe) if bl_exe else None, "status": "ready" if bl_exe else "not_installed"},
+        "unreal": {"installed": ue_info["found"], **ue_info},
+        "houdini": {"installed": hou_info["found"], **hou_info},
+        "godot": {"installed": godot_exe is not None, "path": str(godot_exe) if godot_exe else None, "status": "ready" if godot_exe else "not_installed"},
+        "material_maker": {"installed": mm_exe is not None, "path": str(mm_exe) if mm_exe else None, "status": "ready" if mm_exe else "not_installed"},
+        "brush": {"installed": brush_exe is not None, "path": str(brush_exe) if brush_exe else None, "status": "ready" if brush_exe else "not_installed"},
+        "instant_meshes": {"installed": im_exe is not None, "path": str(im_exe) if im_exe else None, "status": "ready" if im_exe else "not_installed"},
+        "natron": {"installed": natron_exe is not None, "path": str(natron_exe) if natron_exe else None, "status": "ready" if natron_exe else "not_installed"},
+        "hunyuan3d": {"installed": ai3d_info["found"], **ai3d_info, "status": "ready" if ai3d_info["found"] else "not_installed"},
+        "freecad": {"installed": fc_info["found"], **fc_info, "status": "ready" if fc_info["found"] else "not_installed"},
+    }
+    for key, ok in py_checks.items():
+        probes[key] = {"installed": ok, "path": sys.executable if ok else None, "status": "ready" if ok else "not_installed"}
+
+    merged: dict[str, dict[str, Any]] = {}
+    for eid, cap in ENGINE_CATALOG.items():
+        merged[eid] = {
+            **cap.to_dict(),
+            **probes.get(eid, {"installed": False, "path": None, "status": "not_installed"}),
+        }
+
+    smoke_cache = load_smoke_cache(cfg) if use_smoke_cache else {}
+    return _apply_smoke_and_license_overlay(merged, smoke_cache, ttl_sec=smoke_ttl_sec)

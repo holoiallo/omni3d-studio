@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Omni3D Studio — WebGPU Interactive Showroom</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="viewport" aria-label="Omni3D Studio WebGPU Viewport"></canvas>
+
+    <header class="hud-bar">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1>Omni3D Studio</h1>
+        <span id="backend-badge" class="badge">Initializing...</span>
+      </div>
+      <div class="controls">
+        <button id="btn-turntable" type="button" class="btn active">Turntable</button>
+        <button id="btn-wireframe" type="button" class="btn">Wireframe</button>
+        <button id="btn-reset" type="button" class="btn">Reset Camera</button>
+        <label class="btn file-btn">
+          Load GLB / PLY
+          <input id="file-input" type="file" accept=".glb,.gltf,.ply,.splat,.spz" hidden />
+        </label>
+      </div>
+    </header>
+
+    <aside class="hud-stats" aria-live="polite">
+      <div class="stat"><span class="label">Renderer</span><span id="stat-backend">--</span></div>
+      <div class="stat"><span class="label">FPS</span><span id="stat-fps">--</span></div>
+      <div class="stat"><span class="label">Primitives</span><span id="stat-prims">--</span></div>
+      <div class="stat"><span class="label">Asset</span><span id="stat-asset">Procedural Showroom</span></div>
+      <div class="stat"><span class="label">Boot</span><span id="stat-boot">--</span></div>
+    </aside>
+
+    <footer class="hud-hint">
+      Drag to Orbit &middot; Scroll to Zoom &middot; Right-Drag to Pan &middot; Drop `.glb` / `.ply` / `.spz`
+    </footer>
+  </div>
+
+  <script type="module" src="viewer.js"></script>
+</body>
+</html>
