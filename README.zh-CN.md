@@ -4,10 +4,38 @@
 
 **跨主流 AI Agent Harness 通用、零本机硬件绑定、MIT 免 GPL 传染开源的工业电影级全能 3D Skill 套件。**
 
+![暴雨神殿：苏醒的巨型青铜星仪 — 2.39:1 变形宽银幕实拍成片](docs/images/showcase_storm_temple_wide.jpg)
+
+*Omni3D Studio 全自动跨软件实拍成片：**《暴雨神殿：苏醒的巨型青铜星仪》**（2.39:1 电影宽银幕，Build123d 精密青铜星仪 CAD + Houdini FLIP 瀑布水池 + Vellum 巨幔布料 + 动态切割丁达尔体积光 + Cycles ACEScg/AgX + `-14.0 LUFS` 6 轨 CC0 空间声景）。*
+
 用户输入一句话，即可通过全自动驾驶闭环（Zero-Touch Autopilot）产出：
 - **电影级 2K/4K 3D 成片**：Multi-Layer OpenEXR 2.0 -> ACEScg/AgX 光学调色与分层拆解（`o3d comp grade`）+ `-14.0 LUFS` 真实 CC0 三维空间拟音混流（`o3d audio mix`）；
 - **工业规范 3D 资产包**：四边面重拓扑 + `xatlas` 0% 重叠展 UV + Cycles 膨胀笼烘焙 OpenPBR `.blend` / `OpenUSD` / `gltfpack` `.glb` / `.fbx` / ISO-10303 `.step` / 100% 水密 0 非流形 `.stl` / `CoACD` 具身仿真 `URDF`；
 - **WebGPU / 3DGS 实时交互展厅**：离线可用，无头 Chromium 实测首屏 `< 3s`。
+
+---
+
+## 全领域实拍成片展示（100% 由 Omni3D Studio 渲染产出）
+
+| 精密机械 CAD 与硬表面微距（D1 / D6） | 写实自然生态与植被光影（D2） |
+| :---: | :---: |
+| ![青铜星仪齿轮与琥珀水晶折射微距](docs/images/showcase_storm_temple_macro.jpg) | ![晨曦草甸山谷与逆光植被生态](docs/images/showcase_morning_meadow.jpg) |
+| *Build123d 倒角齿轮、潮湿青铜氧化高光与琥珀核心折射* | *程序化溪谷地形、Geometry Nodes 植被散布与大气纵深* |
+
+| 有机生物毛发、多层次眼球与织物（D3） | Houdini FLIP 流体 + 速度运动模糊（D4） |
+| :---: | :---: |
+| ![林间狐贤者毛发与织物微距特写](docs/images/showcase_fox_sage_macro.jpg) | ![琥珀茶汤 FLIP 倾倒与水冠飞溅](docs/images/showcase_amber_tea_flip.jpg) |
+| *高密毛发 Groom、4 层角膜/虹膜眼球与粗麻织物微位移* | *1.2 mm Houdini FLIP 解算、三段式 VDB 光滑构面与动态 Wetmap* |
+
+### 工业级硬核工程排查与 Multi-Layer OpenEXR 2.0 拆解（`o3d audit` & `o3d comp grade`）
+
+交付前全自动产出 32-bit Multi-Layer OpenEXR 分层检视图、全场景线框尺度图与流体速度场验证图，并由物理只读的独立总监 `o3d-supervisor` 逐项验片把关：
+
+![Multi-Layer OpenEXR 2.0 6 通道 AOV 与体积光拆解图](docs/images/qa_storm_temple_aov.jpg)
+
+| 全场景白模线框与巨物尺度检视图 | Houdini FLIP 网格线框 vs Float32 速度场（`\|v\|`）对照图 |
+| :---: | :---: |
+| ![全场景线框尺度排查图](docs/images/qa_storm_temple_wireframe.jpg) | ![FLIP 流体线框与顶点速度场排查图](docs/images/qa_fluid_wireframe_velocity.jpg) |
 
 ---
 

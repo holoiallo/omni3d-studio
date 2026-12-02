@@ -4,10 +4,38 @@
 
 **Cross-Harness, Hardware-Decoupled, MIT-Licensed Industrial Cinema 3D Agent Skill Suite.**
 
+![Storm Temple Armillary — 2.39:1 Anamorphic Cinema Render](docs/images/showcase_storm_temple_wide.jpg)
+
+*Real Omni3D Studio render: **Storm Temple Armillary** (2.39:1 Anamorphic, Build123d CAD Armillary + Houdini FLIP Waterfall + Vellum Cloth + Volumetric God Rays + Cycles ACEScg/AgX + `-14.0 LUFS` 6-Stem CC0 Spatial Audio).*
+
 Turn a single sentence into:
 - **Cinema 2K/4K 3D Films**: Multi-Layer OpenEXR 2.0 -> ACEScg/AgX optical grading (`o3d comp grade`) + `-14.0 LUFS` 3D spatial Foley audio (`o3d audio mix`),
 - **Industrial 3D Asset Packages**: Quad-retopologized + `xatlas` 0%-overlap UV + Cycles cage-baked OpenPBR `.blend` / `OpenUSD` / `gltfpack` `.glb` / `.fbx` / ISO-10303 `.step` / 100% watertight `.stl` / `CoACD` SimReady `URDF`, or
 - **Interactive WebGPU / 3DGS Real-Time Showrooms**: Offline-capable `< 3s` first paint viewer.
+
+---
+
+## Real Multi-Domain Showcase (100% Rendered by Omni3D Studio)
+
+| Precision CAD & Hard-Surface Macro (D1 / D6) | Photorealistic Botanical Environment (D2) |
+| :---: | :---: |
+| ![Macro Wet Bronze Gears & Amber Core](docs/images/showcase_storm_temple_macro.jpg) | ![Morning Meadow Valley Ecosystem](docs/images/showcase_morning_meadow.jpg) |
+| *Build123d beveled bronze gears, amber crystal refraction & wet specular micro-detail* | *Procedural valley terrain, Geometry Nodes foliage scattering & atmospheric depth* |
+
+| Organic Character Groom & Macro Eyes (D3) | Houdini FLIP Fluid + Velocity Motion Blur (D4) |
+| :---: | :---: |
+| ![Woodland Fox Sage Macro Closeup](docs/images/showcase_fox_sage_macro.jpg) | ![Amber Tea FLIP Pour & Crown Splash](docs/images/showcase_amber_tea_flip.jpg) |
+| *Hair/fur groom, 4-part cornea/iris eye rig & woven linen micro-displacement* | *1.2 mm Houdini FLIP fluid, 3-stage VDB surfacing, velocity motion blur & dynamic wetmap* |
+
+### Built-In Engineering QA & Multi-Layer OpenEXR 2.0 Verification (`o3d audit` & `o3d comp grade`)
+
+Every hero deliverable passes automated geometric, optical, temporal, EXR-layer, and audio gates before final delivery — verified by an independent physically read-only `o3d-supervisor`:
+
+![Multi-Layer OpenEXR 2.0 AOV & Volumetric God-Ray Breakdown](docs/images/qa_storm_temple_aov.jpg)
+
+| Full-Scene Clay Wireframe & Scale Plate | Houdini FLIP Mesh Wireframe vs Float32 Velocity Field (`\|v\|`) |
+| :---: | :---: |
+| ![Full-Scene Wireframe Scale Plate](docs/images/qa_storm_temple_wireframe.jpg) | ![FLIP Fluid Wireframe & Velocity Field](docs/images/qa_fluid_wireframe_velocity.jpg) |
 
 ---
 
