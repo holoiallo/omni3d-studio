@@ -322,12 +322,15 @@ def _handle_cli(args: argparse.Namespace) -> int:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:
         _print_human_report(report)
-    return 0 if report["ready_core"] else 1
+    if getattr(args, "strict", False):
+        return 0 if report["ready_core"] else 1
+    return 0
 
 
 def register_cli(subparsers: Any) -> argparse.ArgumentParser:
     parser = subparsers.add_parser("doctor", help="Inspect hardware, Blender, remote nodes, tools, and dependencies")
     parser.add_argument("--json", action="store_true", help="Output structured JSON diagnostic report")
+    parser.add_argument("--strict", action="store_true", help="Exit with code 1 if core requirements (e.g. Blender >= 4.2) are missing")
     parser.add_argument("--simulate-cpu", action="store_true", help="Simulate CPU-only Tier-B environment")
     parser.add_argument("--smoke", action="store_true", help="Run real headless smoke probes on installed engines and cache results (24h TTL)")
     parser.add_argument("--smoke-force", action="store_true", help="Ignore fresh smoke cache and re-run smoke probes")
@@ -339,6 +342,7 @@ def register_cli(subparsers: Any) -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="o3d doctor")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--strict", action="store_true")
     parser.add_argument("--simulate-cpu", action="store_true")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--smoke-force", action="store_true")
