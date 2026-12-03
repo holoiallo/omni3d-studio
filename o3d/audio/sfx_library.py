@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -97,6 +98,12 @@ _AMBIENCE_RULES: tuple[tuple[tuple[str, ...], str, str, float], ...] = (
         -10.0,
     ),
     (
+        ("car", "race car", "racing", "drift", "highway", "viaduct", "hairpin", "飙车", "漂移", "赛车", "高架", "发卡弯"),
+        "city rain street ambience",
+        "cyber_alley",
+        -10.5,
+    ),
+    (
         ("neon", "cyber", "city", "alley", "street", "mech", "赛博", "霓虹", "城市", "机甲", "雨巷"),
         "city rain street ambience",
         "cyber_alley",
@@ -117,6 +124,42 @@ _AMBIENCE_RULES: tuple[tuple[tuple[str, ...], str, str, float], ...] = (
 )
 
 _FOLEY_RULES: tuple[tuple[tuple[str, ...], dict[str, Any]], ...] = (
+    (
+        ("engine", "race car", "sports car", "revving", "exhaust", "v8", "v10", "rally", "引擎", "轰鸣", "排气", "声浪", "赛车"),
+        {
+            "kind": "engine",
+            "query": "car engine",
+            "provider_hint": "cc0_sfx",
+            "fallback_query": "engine loop",
+            "sub_bass_layer": True,
+            "reverb_send": 0.28,
+            "gain": 1.15,
+        },
+    ),
+    (
+        ("tire", "tyre", "skid", "screech", "drift", "burnout", "轮胎", "漂移", "嘶鸣", "打滑"),
+        {
+            "kind": "skid",
+            "query": "tire screech skid",
+            "provider_hint": "cc0_sfx",
+            "fallback_query": "car brake skid",
+            "sub_bass_layer": False,
+            "reverb_send": 0.24,
+            "gain": 0.95,
+        },
+    ),
+    (
+        ("turbo", "backfire", "blow-off", "blow off", "gearshift", "涡轮", "泄压", "回火", "换挡"),
+        {
+            "kind": "whoosh",
+            "query": "whoosh air hiss",
+            "provider_hint": "cc0_sfx",
+            "fallback_query": "swish whoosh",
+            "sub_bass_layer": False,
+            "reverb_send": 0.20,
+            "gain": 0.88,
+        },
+    ),
     (
         ("shatter", "fracture", "rbd", "break", "crumble", "debris", "stone", "rock", "破碎", "碎石", "崩裂", "坍塌", "巨石"),
         {
@@ -303,6 +346,16 @@ _PRESET_DEFAULT_CUES: dict[str, dict[str, Any]] = {
             {"kind": "whoosh", "query": "swish whoosh", "provider_hint": "cc0_sfx", "time_ratio": 0.78, "pos": [1.2, 1.4, 0.3], "gain": 0.90},
         ],
     },
+    "d4_vehicle_drift": {
+        "room_reverb": "cyber_alley",
+        "ambience": [{"query": "city rain street ambience", "provider_hint": "openverse_audio", "gain_db": -10.5}],
+        "foley": [
+            {"kind": "engine", "query": "car engine", "provider_hint": "cc0_sfx", "time_ratio": 0.08, "pos": [1.5, 2.2, 0.4], "gain": 1.15, "sub_bass_layer": True},
+            {"kind": "skid", "query": "tire screech skid", "provider_hint": "cc0_sfx", "time_ratio": 0.42, "pos": [-0.8, 1.8, 0.2], "gain": 0.95},
+            {"kind": "splash", "query": "water splash", "provider_hint": "cc0_sfx", "time_ratio": 0.56, "pos": [-1.2, 1.6, 0.3], "gain": 0.92},
+            {"kind": "whoosh", "query": "whoosh air hiss", "provider_hint": "cc0_sfx", "time_ratio": 0.78, "pos": [-1.8, 2.5, 0.5], "gain": 0.88},
+        ],
+    },
     "studio_generic": {
         "room_reverb": "studio_tight",
         "ambience": [{"query": "room ambience air", "provider_hint": "openverse_audio", "gain_db": -14.0}],
@@ -457,6 +510,39 @@ def search_external_sfx(
     }
 
 
+_ASCII_WORD_RE = re.compile(r"^[a-z0-9 _-]+$")
+_DURATION_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[-–—~至到]\s*(\d+(?:\.\d+)?)\s*(?:s\b|sec\b|seconds?\b|秒)", re.I)
+_DURATION_SINGLE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:s\b|sec\b|seconds?\b|秒)", re.I)
+
+
+def _has_cue(text_low: str, cue: str) -> bool:
+    """Match English cues on token boundaries (`backfire` != `fire`, `gearshift` != `gear`), CJK by substring."""
+    c = cue.strip().lower()
+    if not c:
+        return False
+    if _ASCII_WORD_RE.match(c):
+        return re.search(rf"(?<![a-z0-9]){re.escape(c)}(?![a-z0-9])", text_low) is not None
+    return c in text_low
+
+
+def extract_duration_from_prompt(prompt: str) -> float | None:
+    """Extract an explicit shot duration (seconds) from a prompt such as '6.5s' or '6.0-7.0 秒'."""
+    if not prompt:
+        return None
+    m_rng = _DURATION_RANGE_RE.search(prompt)
+    if m_rng:
+        lo, hi = float(m_rng.group(1)), float(m_rng.group(2))
+        val = 0.5 * (lo + hi)
+        if 1.0 <= val <= 180.0:
+            return round(val, 2)
+    m_one = _DURATION_SINGLE_RE.search(prompt)
+    if m_one:
+        val = float(m_one.group(1))
+        if 1.0 <= val <= 180.0:
+            return round(val, 2)
+    return None
+
+
 def _preset_key_for_domain(domain: str | None) -> str:
     d = (domain or "D1").strip().upper()
     if d == "D1":
@@ -503,7 +589,7 @@ def plan_audio_cues(
     seen_amb_queries: set[str] = set()
 
     for cues, query, room, gain_db in _AMBIENCE_RULES:
-        if any(c in low for c in cues):
+        if any(_has_cue(low, c) for c in cues):
             if not ambience_beds:
                 room_reverb = room
             if query not in seen_amb_queries and len(ambience_beds) < 2:
@@ -522,26 +608,34 @@ def plan_audio_cues(
     foley_templates: list[dict[str, Any]] = []
     seen_foley_queries: set[str] = set()
     for cues, tmpl in _FOLEY_RULES:
-        if any(c in low for c in cues):
+        if any(_has_cue(low, c) for c in cues):
             q = str(tmpl["query"])
             if q not in seen_foley_queries:
                 seen_foley_queries.add(q)
                 foley_templates.append(dict(tmpl))
 
     # Fall back to curated preset cues when prompt has few explicit sound words
+    is_vehicle_action = any(
+        _has_cue(low, tok)
+        for tok in ("car", "race car", "sports car", "drift", "racing", "engine", "tire", "exhaust", "飙车", "漂移", "赛车", "引擎")
+    )
     is_beverage_macro = any(
-        tok in low
+        _has_cue(low, tok)
         for tok in ("whiskey", "whisky", "scotch", "bourbon", "cocktail", "ice cube", "tumbler", "beverage", "威士忌", "冰块", "水晶杯", "酒液", "鸡尾酒")
     )
     is_nature_outdoor = (
         any(
-            tok in low
+            _has_cue(low, tok)
             for tok in ("meadow", "creek", "brook", "stream", "birdsong", "birds", "breeze", "foliage", "wildflower", "grassland", "woodland", "forest", "草甸", "溪谷", "林缘", "晨风", "溪流", "鸟鸣", "森林")
         )
-        and not any(tok in low for tok in ("ruins", "temple", "dungeon", "cathedral", "cave", "遗迹", "神殿", "地牢", "洞穴"))
+        and not any(_has_cue(low, tok) for tok in ("ruins", "temple", "dungeon", "cathedral", "cave", "遗迹", "神殿", "地牢", "洞穴"))
     )
     if preset:
         preset_key = preset.lower()
+    elif is_vehicle_action:
+        preset_key = "d4_vehicle_drift"
+        if domain is None:
+            domain = "D4"
     elif is_beverage_macro and (domain or "D1").upper() == "D1":
         preset_key = "d1_beverage_glass"
     elif is_nature_outdoor and (domain or "").upper() in {"D2", ""}:

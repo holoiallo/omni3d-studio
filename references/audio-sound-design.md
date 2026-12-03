@@ -1,10 +1,40 @@
-# 3D Spatial Audio & Free External CC0 SFX Playbook
+# 3D Spatial Audio, Video-to-Audio (V2A) AI Foley & Free External CC0 SFX Playbook
 
-Mandatory sound-design reference for Omni3D Studio (`o3d audio` & `o3d hub`). Every animated or cinematic video deliverable (`.mp4` / `.mov`) **MUST** include layered real CC0 external SFX + spatial convolution reverb mastered to `-14.0 LUFS` (`-1.0 dBTP`) — never deliver silent video or raw sine-wave / white-noise Foley.
+Mandatory sound-design reference for Omni3D Studio (`o3d audio` & `o3d hub`). Every animated or cinematic video deliverable (`.mp4` / `.mov`) **MUST** include frame-accurate audio mastered to `-14.0 LUFS` (`-1.0 dBTP`) — never deliver silent video, mismatched dry-on-wet surface Foley, or raw sine-wave / white-noise synthesis.
 
 ---
 
-## 1. Integrated Free External SFX Libraries (Zero-Auth First)
+## 0. Video-to-Audio (V2A / AI Foley) Primary Path (`o3d audio v2a`)
+
+For complex dynamic video shots (vehicles, drifting, fluids, impacts, crowd/storm action), **Video-to-Audio (V2A) models conditioned directly on the silent rendered MP4** are the preferred primary audio path whenever a local V2A backend or API is configured. Because V2A models observe exact frame-by-frame motion, water spray volume, slip angle, and camera distance, they eliminate manual timestamp drift and static-clip artifacts.
+
+| Backend ID | Engine | License & Commercial Use | RTX 4070 (12 GB) Fit | Best Role |
+|---|---|---|---|---|
+| `thinksound` | **ThinkSound / PrismAudio** (CoT Audio Reasoning) | **Apache-2.0** (commercial-safe) | Fits (`533M/724M` FP16) | Best surface-material & semantic fidelity (reasons wet hydroplane vs dry rubber before synthesis) |
+| `mmaudio_v2` | **MMAudio V2** (~157M Flow-Matching) | MIT code / **`CC-BY-NC-4.0` weights** *(non-commercial)* | Fast (`1-2 s` for 8s video) | Rapid look-dev previews, personal/R&D projects with strong negative-prompt control |
+| `hunyuan_foley` | **HunyuanVideo-Foley** (48 kHz) / Cloud V2A API | Tencent Open License / Commercial API | Tight locally (use FP16 offload or `O3D_V2A_CMD` API) | 48 kHz studio-grade cinema deliverables |
+| `cc0_mix` *(Fallback)* | `o3d audio plan` + `o3d audio mix` (`openverse_audio` / `cc0_sfx`) | **CC0 1.0 Public Domain** | Zero GPU (CPU DSP) | Strict-CC0 / offline projects or when no V2A backend is installed |
+
+```bash
+# 1. Check installed V2A backends
+o3d audio v2a --list-backends --json
+
+# 2. Generate frame-synced V2A audio with surface-material acoustic guardrails + -14.0 LUFS mastering
+o3d audio v2a --video ./work/render_silent.mp4 --out ./work/master.wav \
+  --prompt "sports car drifting on rainy night mountain hairpin, engine roar, Russian arm pass-by" \
+  --surface wet_asphalt --target-lufs -14.0 --json
+```
+
+### Surface-Material Acoustic Taxonomy & Telemetry Rules (Applies to Both V2A & CC0 Mix)
+- **Unified Contact Material SSOT**: Always pass `--surface <wet_asphalt|dry_asphalt|hydroplane_water|gravel_dirt|snow_ice|metal_industrial|glass_tabletop>` (matching `dynamics.json`).
+  - **Wet Asphalt (`wetness > 0.4`)**: **FORBIDDEN to use dry high-Q rubber tire squeal!** Use muffled broadband hydroplane scrub (`200-1200 Hz`) + dense water-sheet tearing spray (`2-8 kHz`) modulated by `|slip_angle| * speed * wetness`.
+  - **Dry Asphalt (`wetness < 0.2`)**: High-Q stick-slip rubber squeal (`1.5-4 kHz`) permitted only inside active slip windows.
+- **Camera-Relative Doppler (Exact Analytical Formula)**: Whenever spatializing stems from `dynamics.json`, compute radial velocity along the listener-to-source unit ray $\hat{r}$ (`f_obs = f_src * (c + v_cam·r̂) / (c + v_src·r̂)`, `c = 343 m/s`) rather than hand-guessed velocity vectors.
+- **Mandatory Post-Mastering & Audition**: All V2A outputs are automatically resampled to `48 kHz / 24-bit stereo`, mastered to `-14.0 LUFS`, logged to `audio_manifest.json` (`"source_mode": "v2a"`), and **MUST be directly auditioned via `read_file`** before final muxing.
+
+---
+
+## 1. Integrated Free External CC0 SFX Libraries (Strict-CC0 / Offline Fallback)
 
 All free external SFX providers are integrated directly into `o3d hub` and `o3d audio` with SHA-256 caching and automatic `CREDITS.md` attribution:
 

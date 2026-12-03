@@ -140,9 +140,7 @@ def build_world():
     scene = bpy.context.scene
     world = bpy.data.worlds.get("VFX_World") or bpy.data.worlds.new("VFX_World")
     scene.world = world
-    nt = ensure_material_node_tree(world) if hasattr(bpy.types, "World") else None
-    world.use_nodes = True
-    nt = world.node_tree
+    nt = ensure_material_node_tree(world)
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputWorld")
     bg = nt.nodes.new("ShaderNodeBackground")

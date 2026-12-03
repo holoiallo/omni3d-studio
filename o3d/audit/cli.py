@@ -13,6 +13,7 @@ from o3d.audit.checks import (
     analyze_aov_visibility,
     analyze_optical_passes,
     audit_audio_deliverable,
+    audit_dynamics_telemetry,
     audit_multilayer_exr,
     audit_pipeline_integrity,
     audit_sim_cache_integrity,
@@ -202,6 +203,7 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         or getattr(args, "audio", None)
         or getattr(args, "temporal", None)
         or getattr(args, "exr", None)
+        or getattr(args, "dynamics", None)
     ):
         report: dict[str, Any] = {"ok": True}
         if args.aov_dir:
@@ -248,6 +250,13 @@ def _cmd_audit(args: argparse.Namespace) -> int:
                 expect_layers=exp_layers or None,
                 match_image=getattr(args, "match_image", None),
                 require_camera=bool(getattr(args, "require_camera", False)),
+            )
+        if getattr(args, "dynamics", None):
+            report["dynamics_physics"] = audit_dynamics_telemetry(
+                args.dynamics,
+                surface=getattr(args, "surface", None),
+                mu_max=getattr(args, "mu_max", None),
+                audio_cue_sheet=getattr(args, "cue_sheet", None),
             )
         checks = [v for v in report.values() if isinstance(v, dict) and "passed" in v]
         report["passed"] = all(bool(c["passed"]) for c in checks) if checks else True
@@ -360,6 +369,10 @@ def register_cli(subparsers: Any) -> Any:
     parser.add_argument("--expect-layers", default=None, help="Comma-separated layer names required inside --exr (e.g. Beauty,Specular,Transmission,Z-Depth)")
     parser.add_argument("--match-image", default=None, help="Paired beauty PNG/JPG whose (width, height) MUST match every subimage inside --exr")
     parser.add_argument("--require-camera", action="store_true", help="Hard-fail --exr audit if Camera binary metadata is missing or '<none>'")
+    parser.add_argument("--dynamics", default=None, help="dynamics.json telemetry file for FRICTION_ENVELOPE, BODY_ODE_COUPLING, CAMERA_INERTIAL_LAG & SURFACE_AUDIO_MATCH audit")
+    parser.add_argument("--surface", default=None, help="Physical surface class for --dynamics (wet_asphalt|dry_asphalt|hydroplane_water|gravel_dirt|snow_ice)")
+    parser.add_argument("--mu-max", type=float, default=None, help="Optional explicit friction coefficient upper bound override for --dynamics")
+    parser.add_argument("--cue-sheet", default=None, help="Optional audio_cue_sheet.json for cross-modal surface/audio validation with --dynamics")
     parser.add_argument("--blender", default=None, help="Explicit Blender executable path override")
     parser.add_argument("--timeout", type=float, default=600.0, help="Blender audit timeout in seconds (default: 600)")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")

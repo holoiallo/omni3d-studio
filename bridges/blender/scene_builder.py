@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _compat import (  # noqa: E402
     BLENDER_VERSION,
     ensure_material_node_tree,
+    ensure_world_node_tree,
     load_job_from_argv,
     set_eevee_engine,
     set_principled_socket,
@@ -1070,8 +1071,7 @@ def _setup_world_hdri(scene: Any, hdri_path: str, *, strength: float = 1.0, rota
         raise FileNotFoundError(f"Hub HDRI file not found: {hp}")
     world = bpy.data.worlds.new("O3D_Hub_HDRI_World")
     scene.world = world
-    world.use_nodes = True
-    nt = world.node_tree
+    nt = ensure_world_node_tree(world)
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputWorld")
     out.location = (420, 0)

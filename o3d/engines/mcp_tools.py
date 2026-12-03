@@ -17,7 +17,6 @@ from o3d.engines.runners import (
     run_houdini_job,
     run_houdini_pyro_to_cycles,
     run_hunyuan3d_shape,
-    run_material_maker_export,
     run_mitsuba_render,
     run_mujoco_sim,
     run_photo_to_pbr,
@@ -31,7 +30,7 @@ from o3d.engines.runners import (
 def register_mcp_tools(server: Any) -> None:
     @server.tool(
         name="o3d_engines_status",
-        description="Inspect live availability, paths, strengths, and capabilities of all 15 3D engines (Hunyuan3D, Material Maker, Mitsuba 3, MuJoCo, PyMeshLab, Open3D, Build123d, pycolmap, Brush 3DGS, Godot 4, UE5, Houdini, Blender).",
+        description="Inspect live availability, smoke status, paths, and capabilities of all registered 3D/physics/audio engines (Blender, Houdini, UE5, Godot, PyChrono, Genesis, MuJoCo, Hunyuan3D, Build123d, PyMeshLab, Open3D, pycolmap, Brush 3DGS, ThinkSound, Rhubarb, gltfpack, Mitsuba).",
     )
     def o3d_engines_status() -> dict[str, Any]:
         engines = probe_all_engines()
@@ -92,13 +91,6 @@ def register_mcp_tools(server: Any) -> None:
     )
     def o3d_photo_to_pbr(input_image: str, out_dir: str, normal_strength: float = 2.4) -> dict[str, Any]:
         return run_photo_to_pbr(input_image, out_dir, normal_strength=normal_strength)
-
-    @server.tool(
-        name="o3d_material_maker_export",
-        description="Export 2K/4K PBR maps from a Material Maker .ptex graph headlessly via CLI.",
-    )
-    def o3d_material_maker_export(ptex_file: str, out_dir: str, target: str = "Blender", size: int = 1024) -> dict[str, Any]:
-        return run_material_maker_export(ptex_file, out_dir, target=target, size=size)
 
     @server.tool(
         name="o3d_godot_validate",

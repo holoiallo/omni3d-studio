@@ -29,6 +29,7 @@ def _default_state() -> dict[str, Any]:
             "lens_style": "anamorphic_or_cine_prime",
             "lighting_contrast": "high_key_rim_negative_fill",
             "target_lufs": -14.0,
+            "review_mode": "ask",
         },
         "domain_lessons": {},
         "review_history": [],

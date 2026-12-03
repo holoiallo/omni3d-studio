@@ -33,6 +33,7 @@ import bpy  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 from _compat import (  # noqa: E402
+    ensure_world_node_tree,
     BLENDER_VERSION,
     set_eevee_engine,
     setup_compositor,
@@ -602,8 +603,7 @@ def _build_lighting(params: dict) -> None:
     _aim(rim, Vector((0.0, 0.0, 1.8)))
 
     world = bpy.data.worlds.get("O3D_Desert_World") or bpy.data.worlds.new("O3D_Desert_World")
-    world.use_nodes = True
-    nt = world.node_tree
+    nt = ensure_world_node_tree(world)
     nt.nodes.clear()
     coord = nt.nodes.new("ShaderNodeTexCoord")
     coord.location = (-620, 0)

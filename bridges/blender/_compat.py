@@ -92,9 +92,13 @@ def setup_compositor(scene: Any, name: str = "O3D_Comp") -> tuple[Any, Any, Any]
 
     Returns `(node_tree, render_layers_node, output_node)`.
     """
-    is_blender5_comp = hasattr(scene, "compositing_node_group") or hasattr(
-        scene, "compositor_effects"
-    )
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        is_blender5_comp = hasattr(scene, "compositing_node_group") or hasattr(
+            scene, "compositor_effects"
+        )
     if is_blender5_comp:
         nt = bpy.data.node_groups.get(name)
         if nt is None or nt.bl_idname != "CompositorNodeTree":
@@ -117,17 +121,19 @@ def setup_compositor(scene: Any, name: str = "O3D_Comp") -> tuple[Any, Any, Any]
         if "Image" in rl.outputs and "Image" in out.inputs:
             nt.links.new(rl.outputs["Image"], out.inputs["Image"])
 
-        if hasattr(scene, "compositing_node_group"):
-            scene.compositing_node_group = nt
-        elif hasattr(scene, "compositor_effects"):
-            effects = scene.compositor_effects
-            if len(effects) == 0 and hasattr(effects, "new"):
-                try:
-                    eff = effects.new(name=name)
-                    if hasattr(eff, "node_group"):
-                        eff.node_group = nt
-                except Exception:
-                    pass
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            if hasattr(scene, "compositing_node_group"):
+                scene.compositing_node_group = nt
+            elif hasattr(scene, "compositor_effects"):
+                effects = scene.compositor_effects
+                if len(effects) == 0 and hasattr(effects, "new"):
+                    try:
+                        eff = effects.new(name=name)
+                        if hasattr(eff, "node_group"):
+                            eff.node_group = nt
+                    except Exception:
+                        pass
         return nt, rl, out
 
     # Blender 4.2 - 4.5 fallback
@@ -362,6 +368,15 @@ def ensure_material_node_tree(material: Any) -> Any:
     if nt is None and hasattr(material, "use_nodes"):
         material.use_nodes = True
         nt = material.node_tree
+    return nt
+
+
+def ensure_world_node_tree(world: Any) -> Any:
+    """Return a world's shader node tree without triggering Blender 5.x `World.use_nodes` deprecation warnings."""
+    nt = getattr(world, "node_tree", None)
+    if nt is None and hasattr(world, "use_nodes"):
+        world.use_nodes = True
+        nt = world.node_tree
     return nt
 
 

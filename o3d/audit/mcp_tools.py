@@ -8,6 +8,7 @@ from typing import Any
 from o3d.audit.checks import (
     analyze_aov_visibility,
     audit_audio_deliverable,
+    audit_dynamics_telemetry,
     audit_multilayer_exr,
     audit_pipeline_integrity,
     audit_sim_cache_integrity,
@@ -172,6 +173,28 @@ def register_mcp_tools(server: Any) -> None:
                 exr_path,
                 expect_layers=layers or None,
                 max_firefly_peak=float(max_firefly_peak),
+            )
+        except Exception as exc:
+            return {"ok": False, "passed": False, "error": type(exc).__name__, "message": str(exc)}
+
+    @server.tool(
+        name="o3d_audit_dynamics",
+        description=(
+            "Audit vehicle/moving-body dynamics telemetry JSON (`work/dynamics.json`) across 4 hard physical gates: "
+            "FRICTION_ENVELOPE (surface mu_eff*g), BODY_ODE_COUPLING (no pedal-clamped fake tilt), "
+            "CAMERA_INERTIAL_LAG (no rigid velocity-locked chase cam), and SURFACE_AUDIO_MATCH."
+        ),
+    )
+    def o3d_audit_dynamics(
+        dynamics_path: str,
+        surface: str = "",
+        audio_cue_sheet: str = "",
+    ) -> dict[str, Any]:
+        try:
+            return audit_dynamics_telemetry(
+                dynamics_path,
+                surface=surface.strip() or None,
+                audio_cue_sheet=audio_cue_sheet.strip() or None,
             )
         except Exception as exc:
             return {"ok": False, "passed": False, "error": type(exc).__name__, "message": str(exc)}

@@ -216,7 +216,7 @@ def plan_production(
 
     # 2. CAD / Robotics Engineering (D6)
     if want_cad:
-        cad_eng = _pick_first(("build123d", "freecad"), fallback="build123d")
+        cad_eng = _pick_first(("build123d",), fallback="build123d")
         stages.append(
             {
                 "id": "cad_model",
@@ -321,7 +321,7 @@ def plan_production(
 
     # 6. Procedural / PBR Material Synthesis
     if want_pbr and not want_cad:
-        mat_eng = _pick_first(("material_maker", "pbr_extractor"), fallback="pbr_extractor")
+        mat_eng = _pick_first(("pbr_extractor",), fallback="pbr_extractor")
         mat_deps = ["hub_assets"] if "hub_assets" in stage_inputs_for_assembly else []
         stages.append(
             {

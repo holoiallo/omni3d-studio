@@ -27,7 +27,7 @@ def test_software_preset_expansion_and_validation() -> None:
     expanded = expand_software_tokens("core,cad,py-sim")
     assert "blender" in expanded
     assert "ffmpeg" in expanded
-    assert "freecad" in expanded
+    assert "gltfpack" in expanded
     assert "py-cad" in expanded
     assert "py-sim" in expanded
     assert len(expanded) == len(set(expanded))
@@ -51,7 +51,7 @@ def test_setup_dry_run_without_uv_falls_back_to_pip(monkeypatch: pytest.MonkeyPa
     assert res["dry_run"] is True
     assert res["uv_exe"] is None
     assert res["installer_backend"] == "pip"
-    assert set(res["software"].keys()) >= {"blender", "ffmpeg", "gltfpack", "py-sim", "natron", "houdini"}
+    assert set(res["software"].keys()) >= {"blender", "ffmpeg", "gltfpack", "py-sim", "houdini"}
     assert res["assets"]["dry_run"] is True
     assert res["assets"]["packs"] == ["studio-hdri", "sfx-starter"]
     assert res["path_update"]["ok"] is True

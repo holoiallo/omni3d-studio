@@ -16,13 +16,14 @@ Skill directory: `<SKILL_DIR>`
 | Invocation | Action | Underlying CLI |
 |---|---|---|
 | `/omni3d doctor` | Check OS, GPU tier, Blender/UE5/Houdini/OSS engines, queue, and dependencies | `o3d doctor --json` |
-| `/omni3d engines` | Inspect all 15 3D engines, run a specific engine, or execute custom `.py`/`.gd` scripts | `o3d engines status` / `run` / `exec` / `convert-axes` |
+| `/omni3d engines` | Inspect all 18 3D engines, run a specific engine, or execute custom `.py`/`.gd` scripts | `o3d engines status` / `run` / `exec` / `convert-axes` |
 | `/omni3d route <brief>` | Autonomously pick the optimal primary + supporting 3D engines by domain strengths | `o3d route "<brief>" --json` |
 | `/omni3d setup` | Provision isolated Python venv and optional 3D/CAD/USD/audio wheels | `o3d setup` |
 | `/omni3d install` | Install or uninstall adapters across all 8 harnesses | `o3d install --target all` |
 | `/omni3d hub` | Search, fetch, cache, or mount 3D models, PBR materials, VDBs, BVHs, and free CC0 SFX (`openverse_audio` / `cc0_sfx`) | `o3d hub` |
 | `/omni3d audio` | Search free external CC0 SFX, plan 3D cue sheets, mix spatial Foley + convolution reverb (`-14.0 LUFS`), mux & audit | `o3d audio search/plan/mix/mux/audit` |
-| `/omni3d new <brief>` | Start a Zero-Touch 10-stage 3D production (pick `Lite`/`Pro`/`Ultra` tier) | `o3d director` → `build` → `audit` → `render` |
+| `/omni3d new <brief>` | Start a 10-stage 3D production (pick `Lite`/`Pro`/`Ultra` tier & optional **亲审模式**) | `o3d review init` → `director` → `build` → `render --clay` → `render` |
+| `/omni3d review` | Manage **亲审模式** HITL state machine (`init`/`submit`/`approve`/`reject`/`switch`/`status`) | `o3d review <action>` |
 | `/omni3d foundry` | AI-3D generation, quad retopo, UV unwrap, cage bake, PBR asset export | `o3d foundry` |
 | `/omni3d cad` | Parametric Build123d STEP, watertight manifold STL, SimReady USD/URDF | `o3d cad` |
 | `/omni3d vfx` / `motion` | Rigging, IK retargeting, lip-sync, Pyro/Fluid/RBD fracture sims | `o3d motion` / `o3d vfx` |

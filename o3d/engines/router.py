@@ -42,6 +42,14 @@ _CAPABILITY_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("cad", "step", "stl", "3d print", "3d打印", "printable", "gear", "bolt", "enclosure", "bracket", "phone stand", "mount", "tolerance", "brep", "build123d", "freecad", "参数化", "工业零件", "齿轮", "外壳", "机械零件", "手机支架", "支架", "桌摆", "卡扣", "螺纹", "公差", "可打印"),
     ),
     (
+        "vehicle_dynamics_sim",
+        ("pychrono", "chrono", "car drift", "vehicle dynamics", "suspension", "tire slip", "pacejka", "tmeasy", "braking", "hairpin", "漂移", "车辆动力学", "悬架", "轮胎", "刹车", "发卡弯", "赛车"),
+    ),
+    (
+        "unified_multiphysics",
+        ("genesis", "coupled fluid", "rigid fluid", "soft body", "mpm", "sph", "gpu physics", "刚柔耦合", "流体耦合", "多物理场", "柔体"),
+    ),
+    (
         "physics_robotics_sim",
         ("mujoco", "urdf", "mjcf", "robotics", "simready", "contact dynamics", "rigid body", "articulation", "机械臂", "机器人仿真", "碰撞仿真", "动力学", "重心", "防倾倒"),
     ),
@@ -58,12 +66,12 @@ _CAPABILITY_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("hunyuan", "ai-3d", "ai 3d", "image to 3d", "image-to-3d", "text to 3d", "text-to-3d", "图生3d", "文生3d", "ai生成模型", "生成高模", "hero asset", "character mesh", "胸像", "贤者", "生物雕塑"),
     ),
     (
-        "procedural_pbr",
-        ("material maker", "procedural material", "procedural pbr", "substance", "ptex", "tileable texture", "程序化材质", "pbr贴图制作", "节点材质"),
+        "photo_to_pbr",
+        ("photo to pbr", "image to pbr", "normal map", "roughness map", "procedural pbr", "tileable texture", "照片转pbr", "贴图提取", "法线贴图", "程序化材质", "pbr贴图制作"),
     ),
     (
-        "photo_to_pbr",
-        ("photo to pbr", "image to pbr", "normal map", "roughness map", "照片转pbr", "贴图提取", "法线贴图"),
+        "glb_meshopt_compress",
+        ("gltfpack", "meshopt", "glb compress", "lod optimize", "压缩glb", "减体"),
     ),
     (
         "mesh_repair_remesh",
@@ -82,20 +90,16 @@ _CAPABILITY_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("godot", "interactive", "webgpu", "game preview", "realtime preview", "web showroom", "轻量实时", "交互展厅", "网页展厅", "网页浏览", "游戏预览", "glb验证"),
     ),
     (
+        "lipsync_visemes",
+        ("rhubarb", "lip-sync", "lipsync", "viseme", "phoneme", "口型", "对口型"),
+    ),
+    (
+        "video_to_audio_foley",
+        ("thinksound", "v2a", "video to audio", "foley", "soundscape", "音效", "配音", "拟音", "声景"),
+    ),
+    (
         "character_lipsync_rig",
-        ("rig", "rigging", "bvh", "mocap", "lip-sync", "lipsync", "viseme", "骨骼", "绑骨", "口型", "动捕", "角色动画"),
-    ),
-    (
-        "gpu_physics_sim",
-        ("nvidia warp", "warp-lang", "gpu physics", "mpm", "gpu fluid", "gpu cloth", "gpu粒子", "gpu物理"),
-    ),
-    (
-        "quad_retopology",
-        ("instant meshes", "quad retopo", "quad retopology", "auto quad", "四边面重拓扑", "自动四边面"),
-    ),
-    (
-        "aces_di_grading",
-        ("natron", "exr comp", "aov grading", "di grading", "exr合成", "分层调色"),
+        ("rig", "rigging", "bvh", "mocap", "骨骼", "绑骨", "动捕", "角色动画"),
     ),
     (
         "grease_pencil_npr",
@@ -103,26 +107,26 @@ _CAPABILITY_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
 )
 
-# Domain-default preferred primary engines (intentionally NOT defaulting blindly to Blender).
+# Domain-default preferred primary engines (lean, verified stack — zero dead/superseded tools).
 _DOMAIN_PREFERRED_ORDER: dict[str, tuple[str, ...]] = {
-    "D1": ("unreal", "mitsuba", "blender", "houdini"),
-    "D2": ("hunyuan3d", "houdini", "pymeshlab", "instant_meshes", "material_maker", "godot", "blender"),
-    "D3": ("blender", "hunyuan3d", "instant_meshes", "godot"),
-    "D4": ("houdini", "nvidia_warp", "mujoco", "blender", "unreal"),
-    "D5": ("blender", "godot", "material_maker", "mitsuba"),
-    "D6": ("build123d", "mujoco", "freecad", "pymeshlab", "blender"),
+    "D1": ("unreal", "blender", "houdini", "mitsuba"),
+    "D2": ("hunyuan3d", "houdini", "pymeshlab", "pbr_extractor", "godot", "blender"),
+    "D3": ("blender", "hunyuan3d", "rhubarb", "godot"),
+    "D4": ("houdini", "pychrono", "genesis", "mujoco", "blender", "unreal"),
+    "D5": ("blender", "godot", "mitsuba"),
+    "D6": ("build123d", "mujoco", "pychrono", "pymeshlab", "blender"),
     "D7": ("pycolmap", "brush", "open3d", "godot", "unreal", "blender"),
 }
 
 # Domain-default supporting tools paired alongside the primary engine.
 _DOMAIN_SUPPORT_MAP: dict[str, tuple[str, ...]] = {
-    "D1": ("material_maker", "pbr_extractor", "mitsuba", "natron"),
-    "D2": ("pymeshlab", "instant_meshes", "material_maker", "pbr_extractor", "godot", "blender"),
-    "D3": ("hunyuan3d", "instant_meshes", "pymeshlab"),
-    "D4": ("nvidia_warp", "mujoco", "pymeshlab", "natron", "blender"),
-    "D5": ("material_maker", "godot", "mitsuba", "natron"),
-    "D6": ("mujoco", "pymeshlab", "open3d"),
-    "D7": ("pycolmap", "brush", "open3d", "pymeshlab", "godot"),
+    "D1": ("pbr_extractor", "thinksound", "mitsuba"),
+    "D2": ("pymeshlab", "pbr_extractor", "gltfpack", "godot", "blender"),
+    "D3": ("hunyuan3d", "rhubarb", "pymeshlab", "thinksound"),
+    "D4": ("pychrono", "genesis", "mujoco", "pymeshlab", "thinksound", "blender"),
+    "D5": ("godot", "mitsuba", "thinksound"),
+    "D6": ("mujoco", "pychrono", "pymeshlab", "open3d"),
+    "D7": ("pycolmap", "brush", "open3d", "gltfpack", "pymeshlab", "godot"),
 }
 
 _DOMAIN_LABELS: dict[str, str] = {
@@ -609,7 +613,9 @@ def route_task(
     license_notes: list[str] = []
 
     for eid, info in probe.items():
-        cap_obj = ENGINE_CATALOG[eid]
+        cap_obj = ENGINE_CATALOG.get(eid)
+        if cap_obj is None:
+            continue
         reasons_disq: list[str] = []
         if not info.get("installed"):
             reasons_disq.append(f"not_installed ({info.get('status', 'missing')}); hint: {cap_obj.install_hint}")
@@ -804,8 +810,8 @@ def _build_pipeline_steps(domain: str, primary: str, supporting: list[str]) -> l
         steps.append({"stage": "hero_mesh", "engine": primary, "action": "Generate or process base high-res 3D mesh"})
         if "pymeshlab" in supporting:
             steps.append({"stage": "mesh_hygiene", "engine": "pymeshlab", "action": "Isotropic remesh / watertight repair / quadric decimation"})
-        if "material_maker" in supporting:
-            steps.append({"stage": "pbr_materials", "engine": "material_maker", "action": "Export tileable 2K/4K PBR maps headlessly"})
+        if "pbr_extractor" in supporting:
+            steps.append({"stage": "pbr_materials", "engine": "pbr_extractor", "action": "Generate tileable 2K/4K PBR maps headlessly"})
         elif "pbr_extractor" in supporting:
             steps.append({"stage": "pbr_materials", "engine": "pbr_extractor", "action": "Extract Normal/Roughness/AO PBR maps"})
         if "godot" in supporting:

@@ -1043,23 +1043,34 @@ def audit_audio_deliverable(
         if resolved_manifest is not None:
             try:
                 mdata = _json.loads(resolved_manifest.read_text(encoding="utf-8"))
+                source_mode = str(mdata.get("source_mode") or "cc0_mix").strip().lower()
                 real_used = int(mdata.get("real_samples_used", 0))
                 real_ratio = float(mdata.get("real_sample_ratio", 0.0))
                 degraded = bool(mdata.get("degraded_to_synthetic", real_used == 0))
                 credits = mdata.get("credits") or []
                 manifest_summary.update(
                     {
+                        "source_mode": source_mode,
+                        "v2a_backend": mdata.get("v2a_backend"),
+                        "v2a_license": mdata.get("v2a_license"),
                         "real_samples_used": real_used,
                         "real_sample_ratio": round(real_ratio, 4),
                         "degraded_to_synthetic": degraded,
                         "credits_count": len(credits),
                     }
                 )
-                if require_real_sfx:
+                if source_mode == "v2a":
+                    if mdata.get("commercial_safe") is False:
+                        warnings.append(
+                            f"V2A backend '{mdata.get('v2a_backend')}' uses non-commercial weights "
+                            f"({mdata.get('v2a_license')}); switch to ThinkSound (Apache-2.0), "
+                            "HunyuanVideo-Foley/API, or CC0 SFX mix for commercial distribution."
+                        )
+                elif require_real_sfx:
                     if degraded or real_used < 1:
                         issues.append(
                             "Audio manifest reports pure synthetic fallback (real_samples_used=0); "
-                            "fetch & mix real CC0 SFX via `o3d audio plan` + `o3d audio mix`."
+                            "fetch & mix real CC0 SFX via `o3d audio plan` + `o3d audio mix`, or generate frame-synced audio via `o3d audio v2a`."
                         )
                     elif real_ratio < float(min_real_sample_ratio):
                         issues.append(
@@ -1551,4 +1562,259 @@ def stamp_multilayer_exr_metadata(
         "camera": str(camera_name),
         "render_time": render_time,
         "frame": frame,
+    }
+
+
+_SURFACE_MU_LIMITS: dict[str, tuple[float, float]] = {
+    "wet_asphalt": (0.80, 0.85),
+    "dry_asphalt": (1.25, 0.0),
+    "hydroplane_water": (0.55, 1.0),
+    "gravel_dirt": (0.70, 0.1),
+    "snow_ice": (0.40, 0.35),
+}
+
+
+def audit_dynamics_telemetry(
+    dynamics_path: str | Path,
+    *,
+    surface: str | None = None,
+    mu_max: float | None = None,
+    audio_cue_sheet: str | Path | None = None,
+    max_unloaded_pitch_hold_s: float = 0.25,
+    max_flat_pitch_clamp_s: float = 0.50,
+    min_cam_dist_delta_m: float = 0.15,
+) -> dict[str, Any]:
+    """Zero-token physical & perceptual dynamics gate (`o3d audit --dynamics`).
+
+    Enforces four hard invariants learned from high-speed 3D action shots (generalizable to
+    vehicles, aircraft, characters, and moving dynamic bodies):
+      1. `FRICTION_ENVELOPE`: Longitudinal acceleration |a_long| must respect surface friction μ_eff * g.
+      2. `BODY_ODE_COUPLING`: Pitch/secondary tilt must be ODE-driven by actual acceleration, never
+         stuck unloaded (|a_long| < 0.08g with |pitch| > 1.2 deg) or flat-clamped with zero rebound.
+      3. `CAMERA_INERTIAL_LAG`: Chase/tracking cameras during heavy braking/acceleration (|a| >= 0.5g,
+         |Δv| >= 6 m/s) must show measurable relative distance swing (|Δcam_dist| >= min_cam_dist_delta_m)
+         rather than rigid velocity locking.
+      4. `SURFACE_AUDIO_MATCH`: Optional cross-check ensuring wet surfaces (wetness > 0.4) do not
+         schedule dry-asphalt high-Q rubber screech cues in audio_cue_sheet.json.
+    """
+    import json as _json
+    import math as _math
+
+    dyn_p = Path(dynamics_path).expanduser().resolve()
+    if not dyn_p.is_file():
+        return {
+            "ok": False,
+            "passed": False,
+            "dynamics_path": str(dyn_p),
+            "issues": [f"Dynamics telemetry file not found: {dyn_p}"],
+            "warnings": [],
+        }
+
+    raw = _json.loads(dyn_p.read_text(encoding="utf-8-sig"))
+    meta = raw.get("meta") if isinstance(raw.get("meta"), dict) else {}
+    frames = raw.get("frames") if isinstance(raw.get("frames"), list) else []
+    if len(frames) < 4:
+        return {
+            "ok": False,
+            "passed": False,
+            "dynamics_path": str(dyn_p),
+            "issues": [f"Dynamics telemetry requires at least 4 frames (got {len(frames)})."],
+            "warnings": [],
+        }
+
+    fps = float(meta.get("fps") or 24.0)
+    surf_key = str(surface or meta.get("surface_class") or "").strip().lower()
+    default_mu, default_wet = _SURFACE_MU_LIMITS.get(surf_key, (1.25, 0.0))
+    eff_mu = float(mu_max if mu_max is not None else meta.get("mu_max", default_mu))
+    wetness = float(meta.get("surface_wetness", default_wet))
+    friction_override = bool(meta.get("friction_override"))
+
+    speeds: list[float] = []
+    pitches_deg: list[float] = []
+    cam_dists: list[float | None] = []
+    for fr in frames:
+        v = fr.get("speed_ms")
+        if v is None and fr.get("speed_kmh") is not None:
+            v = float(fr["speed_kmh"]) / 3.6
+        if v is None:
+            vel = fr.get("car_vel") or fr.get("vel")
+            if isinstance(vel, (list, tuple)) and len(vel) >= 2:
+                v = _math.sqrt(sum(float(c) ** 2 for c in vel))
+            else:
+                v = 0.0
+        speeds.append(float(v))
+
+        if fr.get("pitch_deg") is not None:
+            p_deg = float(fr["pitch_deg"])
+        elif fr.get("car_pitch") is not None:
+            p_deg = _math.degrees(float(fr["car_pitch"]))
+        else:
+            p_deg = 0.0
+        pitches_deg.append(p_deg)
+
+        pos = fr.get("car_pos") or fr.get("pos")
+        cam = fr.get("camera") if isinstance(fr.get("camera"), dict) else None
+        cpos = cam.get("pos") if cam else None
+        if isinstance(pos, (list, tuple)) and isinstance(cpos, (list, tuple)) and len(pos) >= 3 and len(cpos) >= 3:
+            cam_dists.append(_math.dist([float(x) for x in pos[:3]], [float(x) for x in cpos[:3]]))
+        else:
+            cam_dists.append(None)
+
+    accel_g = [0.0] + [((speeds[i] - speeds[i - 1]) * fps) / 9.81 for i in range(1, len(speeds))]
+    peak_decel_g = round(abs(min(accel_g)), 3)
+    peak_accel_g = round(max(accel_g), 3)
+    peak_long_g = round(max(abs(a) for a in accel_g), 3)
+
+    issues: list[str] = []
+    warnings: list[str] = []
+    gates: dict[str, dict[str, Any]] = {}
+
+    # 1. FRICTION_ENVELOPE
+    mu_limit_with_tol = eff_mu + 0.08
+    friction_ok = friction_override or (peak_long_g <= mu_limit_with_tol)
+    gates["FRICTION_ENVELOPE"] = {
+        "passed": friction_ok,
+        "surface_class": surf_key or "unspecified",
+        "mu_max": round(eff_mu, 3),
+        "peak_long_g": peak_long_g,
+        "peak_decel_g": peak_decel_g,
+        "peak_accel_g": peak_accel_g,
+        "friction_override": friction_override,
+    }
+    if not friction_ok:
+        issues.append(
+            f"[FRICTION_ENVELOPE] Peak longitudinal acceleration {peak_long_g:.2f}G exceeds "
+            f"surface friction envelope μ={eff_mu:.2f} (+0.08G tol) for '{surf_key or 'default'}'. "
+            "Use a real physics solver (Houdini Bullet / PyChrono / Genesis) or clamp acceleration to physical tire traction."
+        )
+
+    # 2. BODY_ODE_COUPLING (unloaded pitch hold & flat-clamped plateau detector)
+    max_unloaded_run = 0
+    cur_unloaded = 0
+    for a, p_deg in zip(accel_g, pitches_deg):
+        if abs(a) < 0.08 and abs(p_deg) > 1.2:
+            cur_unloaded += 1
+            max_unloaded_run = max(max_unloaded_run, cur_unloaded)
+        else:
+            cur_unloaded = 0
+    unloaded_hold_s = round(max_unloaded_run / max(1.0, fps), 3)
+
+    max_flat_run = 0
+    cur_flat = 0
+    for i in range(1, len(pitches_deg)):
+        if abs(pitches_deg[i]) > 0.8 and abs(pitches_deg[i] - pitches_deg[i - 1]) < 0.015:
+            cur_flat += 1
+            max_flat_run = max(max_flat_run, cur_flat)
+        else:
+            cur_flat = 0
+    flat_clamp_s = round(max_flat_run / max(1.0, fps), 3)
+
+    ode_ok = (unloaded_hold_s <= max_unloaded_pitch_hold_s) and (flat_clamp_s <= max_flat_pitch_clamp_s)
+    gates["BODY_ODE_COUPLING"] = {
+        "passed": ode_ok,
+        "unloaded_pitch_hold_s": unloaded_hold_s,
+        "max_unloaded_pitch_hold_s": max_unloaded_pitch_hold_s,
+        "flat_pitch_clamp_s": flat_clamp_s,
+        "max_flat_pitch_clamp_s": max_flat_pitch_clamp_s,
+    }
+    if not ode_ok:
+        issues.append(
+            f"[BODY_ODE_COUPLING] Non-physical chassis pitch detected (unloaded_hold={unloaded_hold_s:.2f}s, "
+            f"flat_clamp={flat_clamp_s:.2f}s). Drive pitch/roll via a 2nd-order sprung-mass ODE from actual a_long/a_lat "
+            "or a real physics engine (PyChrono / Houdini Bullet / Genesis) instead of direct pedal clamping."
+        )
+
+    # 3. CAMERA_INERTIAL_LAG (anti-velocity-lock during braking/accel events)
+    braking_windows: list[dict[str, Any]] = []
+    i = 1
+    while i < len(accel_g):
+        if abs(accel_g[i]) >= 0.45:
+            j = i
+            while j < len(accel_g) and abs(accel_g[j]) >= 0.25:
+                j += 1
+            dv = abs(speeds[j - 1] - speeds[max(0, i - 1)])
+            if dv >= 5.5:
+                d_slice = [d for d in cam_dists[max(0, i - 1) : j] if d is not None]
+                d_delta = round(max(d_slice) - min(d_slice), 4) if len(d_slice) >= 2 else None
+                peak_rel_rate = (
+                    round(max(abs(d_slice[k] - d_slice[k - 1]) * fps for k in range(1, len(d_slice))), 3)
+                    if len(d_slice) >= 2
+                    else None
+                )
+                rel_ratio = round(peak_rel_rate / max(0.1, dv), 4) if peak_rel_rate is not None else None
+                braking_windows.append(
+                    {
+                        "start_frame": i,
+                        "end_frame": j,
+                        "delta_v_ms": round(dv, 2),
+                        "peak_g": round(max(abs(a) for a in accel_g[i:j]), 2),
+                        "cam_dist_delta_m": d_delta,
+                        "peak_rel_closing_ms": peak_rel_rate,
+                        "rel_closing_ratio": rel_ratio,
+                    }
+                )
+            i = j
+        else:
+            i += 1
+
+    locked_windows = [
+        w
+        for w in braking_windows
+        if w["cam_dist_delta_m"] is not None
+        and (w["cam_dist_delta_m"] < min_cam_dist_delta_m or (w["rel_closing_ratio"] is not None and w["rel_closing_ratio"] < 0.08))
+    ]
+    cam_lag_ok = len(locked_windows) == 0
+    gates["CAMERA_INERTIAL_LAG"] = {
+        "passed": cam_lag_ok,
+        "min_cam_dist_delta_m": min_cam_dist_delta_m,
+        "dynamic_windows_checked": len(braking_windows),
+        "locked_windows": locked_windows,
+    }
+    if not cam_lag_ok:
+        w0 = locked_windows[0]
+        issues.append(
+            f"[CAMERA_INERTIAL_LAG] Chase camera is velocity-locked during heavy dynamics "
+            f"(F{w0['start_frame']}..F{w0['end_frame']}, Δv={w0['delta_v_ms']} m/s @ {w0['peak_g']}G, "
+            f"Δcam_dist={w0['cam_dist_delta_m']}m [min {min_cam_dist_delta_m}m], "
+            f"rel_closing_ratio={w0.get('rel_closing_ratio')} [min 0.08]). "
+            "Apply a 2nd-order inertial spring-damper follower to the chase camera so braking visually compresses distance."
+        )
+
+    # 4. SURFACE_AUDIO_MATCH (optional cross-check with audio_cue_sheet.json)
+    surf_audio_ok = True
+    mismatched_cues: list[str] = []
+    if audio_cue_sheet:
+        acp = Path(audio_cue_sheet).expanduser().resolve()
+        if acp.is_file() and wetness > 0.4:
+            ac_raw = _json.loads(acp.read_text(encoding="utf-8-sig"))
+            for ev in ac_raw.get("foley_events") or []:
+                blob = " ".join(
+                    str(ev.get(k) or "") for k in ("id", "kind", "query", "name", "sample_path")
+                ).lower()
+                has_dry_skid = any(w in blob for w in ("skid", "screech", "squeal"))
+                has_wet_qual = any(w in blob for w in ("wet", "hydroplane", "water", "rain", "splash", "puddle"))
+                if has_dry_skid and not has_wet_qual:
+                    mismatched_cues.append(str(ev.get("id") or ev.get("query") or "skid_cue"))
+            if mismatched_cues:
+                surf_audio_ok = False
+                issues.append(
+                    f"[SURFACE_AUDIO_MATCH] Dry-asphalt tire screech cue(s) {mismatched_cues} scheduled on wet surface "
+                    f"(surface='{surf_key}', wetness={wetness:.2f}). Use `o3d audio v2a --surface wet_asphalt` "
+                    "or replace with wet hydroplane scrub / water-sheet spray stems."
+                )
+    gates["SURFACE_AUDIO_MATCH"] = {
+        "passed": surf_audio_ok,
+        "wetness": round(wetness, 2),
+        "mismatched_cues": mismatched_cues,
+    }
+
+    return {
+        "ok": True,
+        "passed": len(issues) == 0,
+        "dynamics_path": str(dyn_p),
+        "frames_analyzed": len(frames),
+        "fps": fps,
+        "gates": gates,
+        "issues": issues,
+        "warnings": warnings,
     }

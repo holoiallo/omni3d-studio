@@ -241,6 +241,8 @@ def _cmd_exec(args: argparse.Namespace) -> int:
             params=extra_params,
             uproject=args.uproject,
             render_offscreen=bool(args.render_offscreen),
+            blend_path=getattr(args, "blend", None),
+            silent_ecores=int(getattr(args, "silent_ecores", 4) or 0),
         )
     except Exception as exc:
         err = {"ok": False, "engine": args.engine, "error": str(exc)}
@@ -328,7 +330,7 @@ def register_engines_cli(subparsers: Any) -> argparse.ArgumentParser:
     parser = subparsers.add_parser("engines", help="Inspect and invoke non-Blender & multi-engine 3D backends")
     sub = parser.add_subparsers(dest="engines_cmd", metavar="<action>")
 
-    p_stat = sub.add_parser("status", help="Show live availability and smoke-test status of all 15 registered 3D engines")
+    p_stat = sub.add_parser("status", help="Show live availability and smoke-test status of all 18 registered 3D engines")
     p_stat.add_argument("--smoke", action="store_true", help="Run lightweight headless smoke probes and cache results (24h TTL)")
     p_stat.add_argument("--smoke-force", action="store_true", help="Force re-running headless smoke probes even if cache is fresh")
     p_stat.add_argument("--json", action="store_true")
@@ -370,9 +372,11 @@ def register_engines_cli(subparsers: Any) -> argparse.ArgumentParser:
     p_run.add_argument("--json", action="store_true")
     p_run.set_defaults(func=_cmd_run)
 
-    p_exec = sub.add_parser("exec", help="Execute a custom Agent-authored script inside Houdini, UE5, Godot, Mitsuba, or MuJoCo")
-    p_exec.add_argument("engine", choices=("houdini", "unreal", "godot", "mitsuba", "mujoco", "pymeshlab", "open3d", "build123d", "pycolmap"))
+    p_exec = sub.add_parser("exec", help="Execute a custom Agent-authored script inside Blender, Houdini, UE5, Godot, PyChrono, Genesis, Mitsuba, or MuJoCo")
+    p_exec.add_argument("engine", choices=("blender", "houdini", "unreal", "godot", "pychrono", "genesis", "mitsuba", "mujoco", "pymeshlab", "open3d", "build123d", "pycolmap"))
     p_exec.add_argument("--script", required=True, help="Path to custom .py or .gd script")
+    p_exec.add_argument("--blend", default=None, help="Optional .blend file to open before running a Blender script")
+    p_exec.add_argument("--silent-ecores", type=int, default=4, help="Efficiency-core thread pin for quiet queued Blender execution (default: 4)")
     p_exec.add_argument("--params", default=None, help="Optional JSON string passed to script via O3D_PARAMS")
     p_exec.add_argument("--params-file", default=None, help="Optional path to JSON file passed via O3D_PARAMS")
     p_exec.add_argument("--uproject", default=None, help="Optional UE5 .uproject path (auto-creates template if omitted)")

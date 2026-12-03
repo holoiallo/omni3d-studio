@@ -14,6 +14,7 @@ from typing import Any
 from o3d.compute_router import HybridRenderCoordinator, discover_remote_nodes
 from o3d.config import get_config
 from o3d.core.blender_runner import BlenderJobError, run_blender_job
+from o3d.review import check_full_render_allowed
 
 
 def parse_frame_spec(frames_str: str) -> list[int]:
@@ -362,8 +363,166 @@ def render_scene(
     }
 
 
+def render_clay_animatic(
+    scene_blend: str | Path,
+    *,
+    frames_spec: str | None = None,
+    width: int = 960,
+    kind: str = "video",
+    engine: str = "eevee",
+    fps: int = 24,
+    out_dir: str | Path | None = None,
+    blender_exe: str | None = None,
+    timeout: float = 600.0,
+) -> dict[str, Any]:
+    """Render standardized color-coded Clay/Blocking Animatic + Slate HUD + Contact Sheet (`o3d render --clay`)."""
+    src_blend = Path(scene_blend).expanduser().resolve()
+    if not src_blend.is_file():
+        raise FileNotFoundError(f"Scene blend file not found: {src_blend}")
+
+    resolved_out = Path(out_dir).expanduser().resolve() if out_dir else (src_blend.parent / "clay_review")
+    resolved_out.mkdir(parents=True, exist_ok=True)
+    frames = parse_frame_spec(frames_spec) if frames_spec else None
+
+    bridge_script = Path(__file__).resolve().parents[2] / "bridges" / "blender" / "render_clay_animatic.py"
+    res = run_blender_job(
+        bridge_script,
+        op="clay_animatic",
+        params={
+            "scene_blend": str(src_blend),
+            "frames": frames,
+            "width": int(width),
+            "kind": str(kind).lower(),
+            "engine": str(engine).lower(),
+        },
+        output_dir=resolved_out,
+        blender_exe=blender_exe,
+        timeout=timeout,
+    )
+
+    frame_items = res.get("frames") or []
+    hud_dir = resolved_out / "clay_frames_hud"
+    hud_dir.mkdir(parents=True, exist_ok=True)
+    hud_paths: list[Path] = []
+
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+
+        font = None
+        font_cands: list[Path] = []
+        windir = os.environ.get("WINDIR") or os.environ.get("SystemRoot")
+        if windir:
+            font_cands.extend([Path(windir) / "Fonts" / "consola.ttf", Path(windir) / "Fonts" / "arial.ttf"])
+        font_cands.extend(
+            [
+                Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
+                Path("/System/Library/Fonts/Menlo.ttc"),
+            ]
+        )
+        for fc in font_cands:
+            if fc.is_file():
+                try:
+                    font = ImageFont.truetype(str(fc), 18)
+                    break
+                except Exception:
+                    continue
+        if font is None:
+            font = ImageFont.load_default()
+
+        total_n = len(frame_items)
+        for idx, item in enumerate(frame_items, start=1):
+            fp = Path(item["path"])
+            if not fp.is_file():
+                continue
+            im = Image.open(fp).convert("RGB")
+            dr = ImageDraw.Draw(im)
+            w_im, _ = im.size
+            t_s = (int(item.get("frame", idx)) - 1) / max(1, int(fps))
+            hud = (
+                f"CLAY BLOCKING  {item.get('label', f'F{idx:04d}')}/{total_n} ({t_s:.2f}s) | "
+                f"Lens {item.get('lens_mm', 0)}mm | Cam Z={item.get('cam_z', 0)}m"
+            )
+            dr.rectangle([0, 0, w_im, 28], fill=(12, 16, 24))
+            dr.text((12, 5), hud, fill=(130, 230, 255), font=font)
+            hp = hud_dir / fp.name
+            im.save(hp)
+            hud_paths.append(hp)
+
+        # Build 9-panel (or 4-panel for still/cad) Contact Sheet for instant in-chat inspection!
+        contact_path = resolved_out / "clay_contact_sheet.png"
+        if hud_paths:
+            if str(kind).lower() in ("still", "cad") or len(hud_paths) <= 4:
+                picks = hud_paths[:4]
+                cols, rows = 2, max(1, (len(picks) + 1) // 2)
+            else:
+                n_tiles = min(9, len(hud_paths))
+                idxs = [int(round(i * (len(hud_paths) - 1) / max(1, n_tiles - 1))) for i in range(n_tiles)]
+                picks = [hud_paths[i] for i in idxs]
+                cols = 3
+                rows = max(1, (len(picks) + cols - 1) // cols)
+            sample_im = Image.open(picks[0])
+            tw, th = min(640, sample_im.width), int(round(min(640, sample_im.width) * sample_im.height / max(1, sample_im.width)))
+            sheet = Image.new("RGB", (tw * cols, th * rows), (10, 12, 16))
+            for i, p in enumerate(picks):
+                r_i, c_i = divmod(i, cols)
+                sheet.paste(Image.open(p).convert("RGB").resize((tw, th), Image.LANCZOS), (c_i * tw, r_i * th))
+            sheet.save(contact_path)
+        else:
+            contact_path = None
+    except Exception:
+        hud_paths = [Path(it["path"]) for it in frame_items if Path(it["path"]).is_file()]
+        contact_path = None
+
+    mp4_info: dict[str, Any] = {"ok": False, "mp4_path": None}
+    if str(kind).lower() == "video" and hud_paths:
+        mp4_info = encode_frames_to_mp4(hud_paths, resolved_out / "clay_animatic.mp4", fps=int(fps))
+
+    return {
+        "ok": True,
+        "op": "clay_animatic",
+        "kind": kind,
+        "engine": res.get("engine"),
+        "resolution": res.get("resolution"),
+        "frames_rendered": len(hud_paths),
+        "elapsed_s": res.get("elapsed_s"),
+        "artifacts": {
+            "clay_mp4": mp4_info.get("mp4_path"),
+            "contact_sheet": str(contact_path) if contact_path else None,
+            "frames_dir": str(hud_dir),
+        },
+    }
+
+
 def _cmd_render(args: argparse.Namespace) -> int:
     try:
+        if bool(getattr(args, "clay", False)):
+            res = render_clay_animatic(
+                args.scene_blend,
+                frames_spec=getattr(args, "frames", None),
+                width=int(getattr(args, "clay_width", 960)),
+                kind=str(getattr(args, "clay_kind", "video")),
+                engine=str(getattr(args, "clay_engine", "eevee")),
+                fps=args.fps,
+                out_dir=args.out,
+                blender_exe=args.blender,
+                timeout=args.timeout,
+            )
+            if args.json:
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+            else:
+                print(
+                    f"[o3d render --clay] frames={res['frames_rendered']} "
+                    f"mp4={res['artifacts'].get('clay_mp4')} sheet={res['artifacts'].get('contact_sheet')}"
+                )
+            return 0
+
+        # Direct Review Mode (亲审模式) programmatic gate check before full-sequence render
+        frames_list = parse_frame_spec(args.frames)
+        if len(frames_list) > 8:
+            allowed, msg, _ = check_full_render_allowed(Path(args.scene_blend).expanduser().resolve().parent)
+            if not allowed:
+                raise PermissionError(msg)
+
         res = render_scene(
             args.scene_blend,
             mode=args.mode,
@@ -381,7 +540,7 @@ def _cmd_render(args: argparse.Namespace) -> int:
             timeout=args.timeout,
             encode_mp4=not bool(args.no_mp4),
         )
-    except (FileNotFoundError, ValueError, BlenderJobError, OSError) as exc:
+    except (FileNotFoundError, ValueError, PermissionError, BlenderJobError, OSError) as exc:
         if args.json:
             print(json.dumps({"ok": False, "error": type(exc).__name__, "message": str(exc)}, indent=2, ensure_ascii=False))
         else:
@@ -428,6 +587,10 @@ def register_cli(subparsers: Any) -> Any:
     parser.add_argument("--blender", default=None, help="Explicit Blender executable path override")
     parser.add_argument("--timeout", type=float, default=1800.0, help="Render job timeout in seconds (default: 1800)")
     parser.add_argument("--no-mp4", action="store_true", help="Skip FFmpeg MP4 assembly")
+    parser.add_argument("--clay", action="store_true", help="Render fast color-coded Clay/Blocking Animatic + Slate HUD + Contact Sheet (亲审 2)")
+    parser.add_argument("--clay-width", type=int, default=960, help="Clay animatic width in pixels (default: 960)")
+    parser.add_argument("--clay-kind", choices=("video", "still", "cad"), default="video", help="Clay mode: video animatic or 4-angle still/CAD turnaround")
+    parser.add_argument("--clay-engine", choices=("eevee", "cycles"), default="eevee", help="Clay render engine (default: eevee)")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     parser.set_defaults(func=_cmd_render)
     return parser

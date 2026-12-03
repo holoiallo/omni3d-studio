@@ -45,6 +45,7 @@ SUBCOMMANDS: dict[str, SubcommandSpec] = {
     "export": SubcommandSpec("export", ("o3d.export.cli:register_cli", "o3d.foundry.export_cli:register_cli"), "M2", "Export industrial blend/USD/GLB/FBX/STEP/STL packages"),
     "produce": SubcommandSpec("produce", ("o3d.engines.cli:register_produce_cli",), "M5", "Autonomous end-to-end multi-engine artwork production pipeline"),
     "bridge": SubcommandSpec("bridge", ("o3d.bridge.cli:register_cli", "o3d.bridge.chiaki:register_cli"), "M5", "Bidirectional /chiaki <-> /omni3d asset and plate bridge"),
+    "review": SubcommandSpec("review", ("o3d.review:register_cli",), "M5", "Direct Review (亲审模式) HITL gate state machine & full-render guard"),
     "memory": SubcommandSpec("memory", ("o3d.memory:register_cli", "o3d.memory.cli:register_cli"), "M5", "Manage studio preferences and style memory"),
 }
 

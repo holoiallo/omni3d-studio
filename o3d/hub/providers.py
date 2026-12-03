@@ -1524,19 +1524,75 @@ class OpenverseAudioProvider(_CachingProvider):
             },
         )
 
+    def _search_local_cache(self, q_low: str, limit: int) -> list[AssetRecord]:
+        """Search previously downloaded local Openverse CC0 audio stems when anonymous API returns 401/403."""
+        tokens = [tok for tok in re.findall(r"[a-z0-9]+", q_low) if len(tok) >= 2]
+        roots: list[Path] = []
+        for attr in ("cache_dir", "root"):
+            cand = getattr(self.cache, attr, None)
+            if cand:
+                p = Path(cand)
+                for sub in (p / "cache" / self.name, p / self.name):
+                    if sub.is_dir() and sub not in roots:
+                        roots.append(sub)
+        if not roots:
+            return []
+        audio_exts = {".mp3", ".wav", ".ogg", ".flac"}
+        scored: list[tuple[int, AssetRecord]] = []
+        for root in roots:
+            for fp in root.rglob("*"):
+                if not fp.is_file() or fp.suffix.lower() not in audio_exts:
+                    continue
+                stem_low = fp.stem.lower()
+                hits_n = sum(1 for tok in tokens if tok in stem_low) if tokens else 1
+                if hits_n <= 0:
+                    continue
+                aid = fp.parent.name.removesuffix("_audio")
+                role = _infer_audio_role(None, fp.stem)
+                rec = AssetRecord(
+                    id=aid,
+                    name=fp.stem,
+                    domain="audio",
+                    provider=self.name,
+                    source="Openverse (local cache)",
+                    author="Freesound Contributor",
+                    license="CC0",
+                    url="",
+                    path=str(fp),
+                    size_bytes=int(fp.stat().st_size),
+                    tags=tokens[:8],
+                    cached=True,
+                    extra={
+                        "role": role,
+                        "filetype": fp.suffix.lstrip(".").lower(),
+                        "local_cache_fallback": True,
+                    },
+                )
+                scored.append((hits_n, rec))
+        scored.sort(key=lambda pair: (-pair[0], pair[1].name.lower()))
+        return [rec for _, rec in scored[: max(1, int(limit))]]
+
     def search(self, query: str, *, domain: str = "all", limit: int = 20) -> list[AssetRecord]:
         safe_q = normalize_sfx_query(query)
         q_low = safe_q.lower()
         page_size = max(1, min(int(limit) * 2, 30))
-        data = http_get_json(
-            f"{self._API_BASE}/",
-            params={
-                "q": safe_q,
-                "source": "freesound",
-                "license": "cc0,pdm",
-                "page_size": page_size,
-            },
-        )
+        try:
+            data = http_get_json(
+                f"{self._API_BASE}/",
+                params={
+                    "q": safe_q,
+                    "source": "freesound",
+                    "license": "cc0,pdm",
+                    "page_size": page_size,
+                },
+            )
+        except HubNetworkError as exc:
+            msg = str(exc)
+            if "HTTP 401" in msg or "HTTP 403" in msg or "Unauthorized" in msg:
+                # Openverse anonymous endpoint now requires OAuth; fall back gracefully to local cache
+                # so federated callers (`o3d audio mix` / `o3d hub search`) cleanly use cached stems + cc0_sfx.
+                return self._search_local_cache(q_low, limit)
+            raise
         hits: list[AssetRecord] = []
         for item in data.get("results", []) if isinstance(data, dict) else []:
             if not isinstance(item, dict):

@@ -45,14 +45,14 @@ def test_smoke_cache_roundtrip_and_disqualification(tmp_path: Path, monkeypatch)
 
     now = time.time()
     cache_entries = {
-        "material_maker": {
-            "engine": "material_maker",
-            "path": "/fake/bin/material_maker",
+        "pymeshlab": {
+            "engine": "pymeshlab",
+            "path": "/fake/bin/pymeshlab",
             "checked_at": now,
             "ok": False,
             "rc": 3221225477,
             "duration_s": 1.2,
-            "detail": "material_maker headless export failed (rc=3221225477)",
+            "detail": "pymeshlab headless smoke failed (rc=3221225477)",
             "license_tier": None,
             "blocked_capabilities": [],
             "license_note": None,
@@ -73,15 +73,15 @@ def test_smoke_cache_roundtrip_and_disqualification(tmp_path: Path, monkeypatch)
     saved_path = save_smoke_cache(cache_entries, cfg)
     assert saved_path.is_file()
     loaded = load_smoke_cache(cfg)
-    assert loaded["material_maker"]["ok"] is False
+    assert loaded["pymeshlab"]["ok"] is False
     assert loaded["houdini"]["license_tier"] == "apprentice"
 
     probe = _fake_probe_all_ready()
     overlaid = _apply_smoke_and_license_overlay(probe, loaded)
 
-    # Material Maker must be marked smoke_failed & unusable
-    assert overlaid["material_maker"]["status"] == "smoke_failed"
-    assert overlaid["material_maker"]["usable"] is False
+    # Failed engine must be marked smoke_failed & unusable
+    assert overlaid["pymeshlab"]["status"] == "smoke_failed"
+    assert overlaid["pymeshlab"]["usable"] is False
 
     # Houdini Apprentice must strip solaris_karma_usd but keep heightfield_terrain/openvdb_generation/pop_particles
     assert overlaid["houdini"]["usable"] is True
@@ -90,24 +90,24 @@ def test_smoke_cache_roundtrip_and_disqualification(tmp_path: Path, monkeypatch)
     assert "heightfield_terrain" in overlaid["houdini"]["effective_capabilities"]
     assert "openvdb_generation" in overlaid["houdini"]["effective_capabilities"]
 
-    # Routing must disqualify material_maker from primary AND supporting tools
+    # Routing must disqualify smoke-failed engine from primary AND supporting tools
     routed = route_task(
-        "Material Maker procedural PBR texture authoring for forest rocks",
+        "PyMeshLab remesh and decimate forest rock scan",
         domain="D2",
         engines_probe=overlaid,
         vram_gb=12.0,
     )
-    assert routed["primary_engine"]["engine"] != "material_maker"
-    assert all(s["engine"] != "material_maker" for s in routed["supporting_tools"])
-    assert any("material_maker" in w for w in routed["smoke_warnings"])
+    assert routed["primary_engine"]["engine"] != "pymeshlab"
+    assert all(s["engine"] != "pymeshlab" for s in routed["supporting_tools"])
+    assert any("pymeshlab" in w for w in routed["smoke_warnings"])
 
 
 def test_smoke_cache_ttl_expiry_reverts_to_unverified() -> None:
     probe = _fake_probe_all_ready()
     stale_cache = {
-        "material_maker": {
-            "engine": "material_maker",
-            "path": "/fake/bin/material_maker",
+        "pymeshlab": {
+            "engine": "pymeshlab",
+            "path": "/fake/bin/pymeshlab",
             "checked_at": time.time() - (25.0 * 3600.0),
             "ok": False,
             "rc": 3221225477,
@@ -115,8 +115,8 @@ def test_smoke_cache_ttl_expiry_reverts_to_unverified() -> None:
         }
     }
     overlaid = _apply_smoke_and_license_overlay(probe, stale_cache, ttl_sec=24.0 * 3600.0)
-    assert overlaid["material_maker"]["smoke_status"] == "unverified"
-    assert overlaid["material_maker"]["usable"] is True
+    assert overlaid["pymeshlab"]["smoke_status"] == "unverified"
+    assert overlaid["pymeshlab"]["usable"] is True
 
 
 def test_prompt_enricher_colloquial_cad_and_nature_and_tiers() -> None:

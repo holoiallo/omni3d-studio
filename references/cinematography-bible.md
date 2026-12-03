@@ -59,6 +59,17 @@ Use real physical gate dimensions with `sensor_fit = 'HORIZONTAL'` so focal leng
 - **Damped Track & Rig Separation**: Put camera translation on a parent rig/path and rotational aim on `DAMPED_TRACK` (`-Z` forward, `Y` up) toward `O3D_Cam_Target`. Apply smooth cubic ease-in/out or subtle spring overshoot on arrivals, never abrupt velocity discontinuities.
 - **Turntable Standard**: For product/asset lookdev, orbit the camera (or rotate the hero rig while keeping studio lights fixed) over `120` or `240` frames with strictly `LINEAR` rotation interpolation and seamless `0 -> 360 deg` wrap (`end_frame - 1` avoids duplicate frame).
 
+### 5.1 Perceptual Velocity & Inertial Chase Cameras (Anti-Velocity-Lock Standard)
+
+A chase/tracking camera that rigidly matches the hero's instantaneous velocity (`Δcam_dist ≈ 0`) against a dark or low-contrast background destroys every human visual cue of acceleration and deceleration — making heavy braking nose-dive look like a stationary toy tilting in place.
+
+1. **Mandatory 2nd-Order Inertial Spring-Damper Follower**: For all `chase`, `russian_arm`, `tracking`, and `follow` shots on accelerating/braking subjects, drive the camera position through an underdamped 2nd-order follower (never rigid zero-lag parenting):
+   - $\ddot{\mathbf{p}}_{\text{cam}} + 2\zeta\omega\dot{\mathbf{p}}_{\text{cam}} + \omega^2(\mathbf{p}_{\text{cam}} - \mathbf{p}_{\text{target}}) = \mathbf{0}$ (`ω ≈ 2.5 - 4.5 rad/s`, `ζ ≈ 0.55 - 0.75`).
+   - Under heavy braking (`|a_long| >= 0.5 G`, `|Δv| >= 6 m/s`), the camera MUST visibly compress toward the hero (`Δcam_dist >= 0.15 m`, ideally `0.5 - 1.8 m` for dramatic Russian Arm compression), then stretch back as the subject accelerates away.
+2. **Dark-Scene Foreground Optical-Flow Anchors**: In night, tunnel, storm, or low-contrast environments, place high-contrast static near-field landmarks passing within `8 - 12 m` of the camera path at least every `0.3 - 0.5 s` (reflective dashed lane stripes, kerb reflectors, guardrail posts, puddle specular flashes, overhead lamp pools) so the viewer's brain reads true optical-flow deceleration and motion-blur length contraction.
+3. **Lagged Roll & Acceleration-Modulated Micro-Shake**: Camera bank/roll must lag lateral acceleration `a_lat` via a damped spring (never zero-lag locked to chassis roll), with subtle rig micro-vibration proportional to speed and road impulse.
+4. **Hard Gate (`CAMERA_INERTIAL_LAG`)**: Verify chase-camera relative distance swing with `o3d audit --dynamics ./work/dynamics.json --json` BEFORE Stage 5 heavy simulations.
+
 ---
 
 ## 6. Shot QC Checklist (Pre-Render Gate)

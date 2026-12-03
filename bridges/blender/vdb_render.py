@@ -27,6 +27,9 @@ def main() -> int:
     import bpy  # type: ignore[import-not-found]
     from mathutils import Vector  # type: ignore[import-not-found]
 
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import _compat  # noqa: E402
+
     job = _load_job(sys.argv)
     params = job.get("params") or {}
     out_dir_raw = job.get("output_dir")
@@ -87,8 +90,8 @@ def main() -> int:
         # Dark studio world so blackbody fire & rim-lit smoke pop cleanly
         world = bpy.data.worlds.new("O3D_VDB_World")
         scene.world = world
-        world.use_nodes = True
-        bg = world.node_tree.nodes.get("Background")
+        w_nt = _compat.ensure_world_node_tree(world)
+        bg = w_nt.nodes.get("Background") if w_nt else None
         if bg:
             bg.inputs[0].default_value = (0.012, 0.015, 0.022, 1.0)
             bg.inputs[1].default_value = 0.6
@@ -125,8 +128,7 @@ def main() -> int:
 
         # Physical Blackbody Principled Volume material
         mat = bpy.data.materials.new("O3D_Mat_BlackbodyPyro")
-        mat.use_nodes = True
-        nt = mat.node_tree
+        nt = _compat.ensure_material_node_tree(mat)
         nt.nodes.clear()
         out_node = nt.nodes.new("ShaderNodeOutputMaterial")
         vol_bsdf = nt.nodes.new("ShaderNodeVolumePrincipled")
@@ -152,8 +154,8 @@ def main() -> int:
         bpy.ops.mesh.primitive_plane_add(size=max(12.0, radius * 10.0), location=(center.x, center.y, 0.0))
         floor = bpy.context.active_object
         fmat = bpy.data.materials.new("O3D_DarkFloor")
-        fmat.use_nodes = True
-        pbsdf = fmat.node_tree.nodes.get("Principled BSDF")
+        fnt = _compat.ensure_material_node_tree(fmat)
+        pbsdf = fnt.nodes.get("Principled BSDF") if fnt else None
         if pbsdf:
             pbsdf.inputs["Base Color"].default_value = (0.04, 0.045, 0.055, 1.0)
             pbsdf.inputs["Roughness"].default_value = 0.35

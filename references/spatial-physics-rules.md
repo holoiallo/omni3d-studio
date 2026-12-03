@@ -54,3 +54,43 @@ Floating objects and interpenetrating meshes are the #1 giveaway of amateur or A
 - **Collision Shapes**: Use `CONVEX_HULL` or compound primitives (`BOX`, `CAPSULE`, `SPHERE`) for dynamic rigid bodies. Reserve `MESH` collision strictly for static ground/architecture (`margin = 0.004 m`).
 - **Manifold Watertightness**: Before Boolean ops, fluid simulation, or 3D-print STL export, verify zero boundary edges, zero non-manifold edges, outward-consistent normals, and positive signed volume.
 - **Substeps**: For fast-moving rigid bodies (> `5 m/s`) or thin cloth (< `0.02 m` spacing), increase simulation substeps (`10-20` per frame) to prevent tunneling.
+
+---
+
+## 5. True Physics Solvers First, Secondary-Motion ODEs & Surface Friction Envelopes
+
+Never fake dynamic vehicle, mechanical, or impact motion by hand-authoring raw position splines + pedal-clamped tilt angles. Motion and body forces must emerge from real physics solvers or verified ODEs, and pass **`o3d audit --dynamics <dynamics.json>`** before committing to heavy VFX or rendering (Gate 2).
+
+### 5.1 Multi-Engine True Physics Routing Matrix
+
+| Motion / Simulation Class | Primary Physics Engine | Why (Zero Hand-Faked Kinematics) |
+|---|---|---|
+| **Ground Vehicles (Cars, Drifting, Suspension)** | **Houdini 22 Bullet RBD + Car Rig** *(preferred when Houdini installed — feeds Pyro/POP in the same coordinate frame)* or **Project Chrono (`pychrono`)** | Multi-link/double-wishbone suspension, Pacejka/TMeasy tire slip, realistic wet/dry traction, emergent nose-dive/squat/roll |
+| **Coupled Rigid + Fluid / Soft / Cloth** | **Genesis (`genesis-world`, GPU)** | Single GPU solver coupling rigid bodies, soft bodies, cloth, and SPH/MPM fluids simultaneously (ingests Blender GLB/URDF) |
+| **Robotics, Articulated Mechanisms & General Rigid Contact** | **MuJoCo 4 (`mujoco`)** | Sub-millimeter stable contact dynamics and multi-joint actuation |
+| **Lightweight Kinematic/ODE Fallback** *(only when no solver is applicable)* | **2nd-Order Sprung-Mass ODE** integrated at fixed substep `<= 4 ms` | Driven strictly by solved accelerations `(a_long, a_lat)`, NEVER raw `brake`/`throttle` pedal curves |
+
+### 5.2 Secondary-Motion Sprung-Mass ODE Invariant
+
+When computing chassis pitch ($\theta$) or roll ($\phi$) (or aircraft/character secondary lean), integrate a real underdamped 2nd-order sprung-mass ODE driven strictly by finite-differenced linear accelerations $(a_{\text{long}}, a_{\text{lat}})$:
+
+- $I_{\text{pitch}}\ddot{\theta} + c_\theta\dot{\theta} + k_\theta(\theta - \theta_0) = -m h_{\text{cg}} a_{\text{long}}(t)$
+- $I_{\text{roll}}\ddot{\phi} + c_\phi\dot{\phi} + k_\phi(\phi - \phi_0) = m h_{\text{cg}} a_{\text{lat}}(t)$
+- **Damping & Frequency**: Typical ground vehicles use natural frequency `ω_n = 1.5 - 3.0 Hz` and underdamped ratio `ζ = 0.35 - 0.60` (producing one crisp natural settle/rebound when braking ends).
+- **Hard Bans**:
+  1. Never map raw `brake` / `throttle` directly to pitch/roll.
+  2. Never hold a tilted body unloaded (`|a_long| < 0.08g` while `|pitch| > 1.2 deg` for `> 0.25 s`) or flat-clamp pitch at a constant non-zero plateau (`> 0.50 s` zero variance).
+
+### 5.3 Surface Friction Envelope Table (Shared SSOT with Audio Taxonomy)
+
+Every ground-contact shot must declare `surface_class` and enforce `|a_total| <= μ_eff * g`:
+
+| `surface_class` | Physical Friction `μ_eff` | Max Braking / Cornering | Wetness |
+|---|---|---|---|
+| `dry_asphalt` | `0.90 - 1.25` | `0.9 - 1.25 G` | `0.00` |
+| `wet_asphalt` | `0.55 - 0.80` | `0.55 - 0.80 G` | `0.85` |
+| `hydroplane_water` | `0.25 - 0.55` | `0.25 - 0.55 G` | `1.00` |
+| `gravel_dirt` | `0.45 - 0.70` | `0.45 - 0.70 G` | `0.10` |
+| `snow_ice` | `0.15 - 0.40` | `0.15 - 0.40 G` | `0.35` |
+
+> **Pre-Render Hard Gate**: Run `o3d audit --dynamics ./work/dynamics.json --surface wet_asphalt --cue-sheet ./work/audio_cue_sheet.json --json` at Stage 4 (Gate 2) to enforce `FRICTION_ENVELOPE`, `BODY_ODE_COUPLING`, `CAMERA_INERTIAL_LAG`, and `SURFACE_AUDIO_MATCH`.

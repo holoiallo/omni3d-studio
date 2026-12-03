@@ -214,12 +214,12 @@ SOFTWARE_CATALOG: dict[str, SoftwareSpec] = {
     ),
     "py-sim": SoftwareSpec(
         name="py-sim",
-        display_name="Python Physics Bundle (MuJoCo + NVIDIA Warp)",
+        display_name="Python Physics Bundle (MuJoCo 4)",
         category="python_engine",
         install_method="pip",
         license="Apache-2.0",
-        description="Robotics rigid-body physics (MuJoCo) & GPU MPM/cloth/fluid kernels (Warp)",
-        pip_packages=("mujoco", "warp-lang"),
+        description="Robotics & rigid-body contact dynamics (MuJoCo 4); use isolated venv-physics for Genesis and env-chrono for PyChrono",
+        pip_packages=("mujoco",),
     ),
     "py-render": SoftwareSpec(
         name="py-render",
@@ -271,12 +271,12 @@ SOFTWARE_CATALOG: dict[str, SoftwareSpec] = {
 
 SOFTWARE_PRESETS: dict[str, tuple[str, ...]] = {
     "core": ("blender", "ffmpeg", "gltfpack"),
-    "cad": ("freecad", "py-cad"),
-    "mesh": ("instant_meshes", "py-mesh"),
-    "lookdev": ("material_maker", "natron"),
-    "vfx": ("py-sim", "natron", "houdini"),
+    "cad": ("py-cad",),
+    "mesh": ("py-mesh", "gltfpack"),
+    "lookdev": ("py-ai3d", "py-render"),
+    "vfx": ("py-sim", "houdini"),
     "realtime": ("godot", "brush", "gltfpack"),
-    "character": ("rhubarb", "instant_meshes", "py-mesh"),
+    "character": ("rhubarb", "py-mesh"),
     "photogrammetry": ("py-sfm", "brush"),
 }
 

@@ -8,6 +8,7 @@ from typing import Any
 
 from o3d.audio.sfx_library import plan_audio_cues, search_external_sfx
 from o3d.audio.spatial_foley import mux_audio_video, render_cue_sheet, synthesize_soundscape
+from o3d.audio.v2a import generate_v2a_audio
 from o3d.audit.checks import audit_audio_deliverable
 
 
@@ -94,6 +95,28 @@ def register_mcp_tools(server: Any) -> None:
         except Exception as exc:
             return {"ok": False, "error": type(exc).__name__, "message": str(exc)}
 
+    def _tool_v2a(
+        video_path: str,
+        out_wav: str,
+        prompt: str = "",
+        surface: str = "",
+        backend: str = "auto",
+        target_lufs: float = -14.0,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        try:
+            return generate_v2a_audio(
+                video_path,
+                out_wav,
+                prompt=prompt,
+                surface=surface.strip() or None,
+                backend=backend,
+                target_lufs=float(target_lufs),
+                dry_run=bool(dry_run),
+            )
+        except Exception as exc:
+            return {"ok": False, "error": type(exc).__name__, "message": str(exc)}
+
     def _tool_audit(
         media_path: str,
         manifest_path: str = "",
@@ -147,6 +170,14 @@ def register_mcp_tools(server: Any) -> None:
             name="o3d_audio_mux",
             description="Mux rendered MP4 video with mastered WAV audio into final broadcast-ready H.264/AAC MP4.",
             handler=_tool_mux,
+        )
+        server.register_tool(
+            name="o3d_audio_v2a",
+            description=(
+                "Generate frame-synced 48kHz/24-bit stereo Foley directly from a silent MP4 via local ThinkSound "
+                "(Apache-2.0) with surface-material acoustic guardrails (e.g. wet_asphalt) and -14.0 LUFS mastering."
+            ),
+            handler=_tool_v2a,
         )
         server.register_tool(
             name="o3d_audio_audit",

@@ -46,8 +46,14 @@ def test_router_prefers_non_blender_specialists() -> None:
     r_sim = route_task("MuJoCo URDF 机械臂接触动力学碰撞仿真", domain="D6", engines_probe=all_ready, vram_gb=12.0)
     assert r_sim["primary_engine"]["engine"] == "mujoco"
 
-    r_mat = route_task("Material Maker 程序化材质制作 4K 可平铺 PBR 贴图", domain="D2", engines_probe=all_ready, vram_gb=12.0)
-    assert r_mat["primary_engine"]["engine"] == "material_maker"
+    r_mat = route_task("照片转PBR 贴图提取 4K 可平铺法线贴图", domain="D2", engines_probe=all_ready, vram_gb=12.0)
+    assert r_mat["primary_engine"]["engine"] == "pbr_extractor"
+
+    r_veh = route_task("PyChrono 雨夜发卡弯 GT3 车辆动力学漂移悬架轮胎仿真", domain="D4", engines_probe=all_ready, vram_gb=12.0)
+    assert r_veh["primary_engine"]["engine"] == "pychrono"
+
+    r_gen = route_task("Genesis GPU 刚柔耦合与 SPH 流体多物理场仿真", domain="D4", engines_probe=all_ready, vram_gb=12.0)
+    assert r_gen["primary_engine"]["engine"] == "genesis"
 
     r_spec = route_task("Mitsuba 物理光谱焦散路径追踪 免Blender渲染", domain="D1", engines_probe=all_ready, vram_gb=12.0)
     assert r_spec["primary_engine"]["engine"] == "mitsuba"

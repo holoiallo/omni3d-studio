@@ -14,6 +14,7 @@ Blocks raw unqueued `blender -b` / `blender --background` invocations and
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import re
 import sys
 from typing import Any
@@ -65,7 +66,82 @@ _O3D_CLI_RE = re.compile(
     re.IGNORECASE,
 )
 
-_SEGMENT_SPLIT_RE = re.compile(r"(?:&&|\|\||;)")
+_SEGMENT_SPLIT_RE = re.compile(r"(?:\r?\n|&&|\|\||;)")
+
+# Full-sequence production render patterns gated by `work/review_state.json` when Direct Review Mode is active
+_FULL_SEQ_RENDER_PATTERNS = (
+    re.compile(r"--mode\s+sequence\b", re.IGNORECASE),
+    re.compile(r"\bblender_render_batch\.mjs\b", re.IGNORECASE),
+    re.compile(r"\bo3d\s+render\b", re.IGNORECASE),
+    re.compile(r"-m\s+o3d(?:\.cli)?\s+render\b", re.IGNORECASE),
+)
+_PREVIEW_EXEMPT_RE = re.compile(
+    r"(?:--clay\b|--dry-run\b|--mode\s+(?:keyframes|clay_animatic|qa_plates|temporal|stills)\b)",
+    re.IGNORECASE,
+)
+_PATH_TOKEN_RE = re.compile(r"""(?:[A-Za-z]:[/\\][^"'\s;|&]+|/[^"'\s;|&]+|\.[/\\][^"'\s;|&]+)""")
+
+
+def _find_review_state_files(cmd: str) -> list[Path]:
+    """Locate active `review_state.json` files referenced by paths inside `cmd` or CWD."""
+    found: list[Path] = []
+    seen: set[str] = set()
+
+    def _probe(p: Path) -> None:
+        cur = p if p.is_dir() else p.parent
+        for cand_dir in (cur, cur / "work", cur.parent, cur.parent / "work"):
+            st = cand_dir / "review_state.json"
+            try:
+                key = str(st.resolve()).lower()
+            except Exception:
+                key = str(st).lower()
+            if key not in seen and st.is_file():
+                seen.add(key)
+                found.append(st)
+
+    for tok in _PATH_TOKEN_RE.findall(cmd):
+        cleaned = tok.strip("\"'`,;")
+        if not cleaned:
+            continue
+        try:
+            _probe(Path(cleaned))
+        except Exception:
+            continue
+
+    try:
+        _probe(Path.cwd())
+    except Exception:
+        pass
+    return found
+
+
+def _check_direct_review_gate(cmd: str) -> tuple[bool, str]:
+    """Enforce `work/review_state.json` hard stop before full-sequence renders when Direct Review Mode is active."""
+    if _PREVIEW_EXEMPT_RE.search(cmd):
+        return True, ""
+    if not any(pat.search(cmd) for pat in _FULL_SEQ_RENDER_PATTERNS):
+        return True, ""
+
+    for st_file in _find_review_state_files(cmd):
+        try:
+            state = json.loads(st_file.read_text(encoding="utf-8-sig"))
+        except Exception:
+            continue
+        if not isinstance(state, dict) or state.get("mode") != "direct_review":
+            continue
+        gates = state.get("gates") or {}
+        missing: list[str] = []
+        for gname, gobj in gates.items():
+            if isinstance(gobj, dict) and gobj.get("required", True) and gobj.get("status") != "approved":
+                missing.append(f"{gname}={gobj.get('status', 'pending')}")
+        if missing:
+            return (
+                False,
+                f"[omni3d_guard] Blocked by Direct Review Mode (亲审模式): {st_file} has unapproved required gate(s): "
+                f"{', '.join(missing)}. Pause and present pending gate deliverables to the user, then run "
+                "`o3d review approve <gate>` after explicit user sign-off before launching full-sequence renders.",
+            )
+    return True, ""
 
 
 def _detect_protocol(payload: dict[str, Any]) -> str:
@@ -132,6 +208,11 @@ def evaluate_command(cmd: str) -> tuple[bool, str]:
                 "[omni3d_guard] Blocked: raw unqueued `blender -b` / `--background` is forbidden. "
                 "Route headless Blender work through `o3d` CLI or `python -m o3d.run_queue blender -- ...`.",
             )
+
+    # Direct Review Mode (亲审模式) hard gate check on full-sequence renders
+    dr_ok, dr_reason = _check_direct_review_gate(cmd)
+    if not dr_ok:
+        return False, dr_reason
 
     return True, ""
 

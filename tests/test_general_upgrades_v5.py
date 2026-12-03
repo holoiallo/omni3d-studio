@@ -197,13 +197,18 @@ def test_tier1_general_engines_registered_in_catalog_and_router():
     from o3d.engines.registry import ENGINE_CATALOG
     from o3d.engines.router import _CAPABILITY_CUES, _DOMAIN_PREFERRED_ORDER, _DOMAIN_SUPPORT_MAP
 
-    for eid in ("nvidia_warp", "instant_meshes", "natron"):
+    for eid in ("pychrono", "genesis", "thinksound", "rhubarb", "gltfpack"):
         assert eid in ENGINE_CATALOG
         assert ENGINE_CATALOG[eid].is_open_source is True
         assert ENGINE_CATALOG[eid].headless is True
 
+    # Superseded / broken engines must not clutter active catalog or routing tables
+    for pruned in ("nvidia_warp", "instant_meshes", "natron", "material_maker", "freecad", "mmaudio_v2", "hunyuan_foley"):
+        assert pruned not in ENGINE_CATALOG
+
     cue_keys = {k for k, _ in _CAPABILITY_CUES}
-    assert {"gpu_physics_sim", "quad_retopology", "aces_di_grading"}.issubset(cue_keys)
-    assert "nvidia_warp" in _DOMAIN_PREFERRED_ORDER["D4"]
-    assert "instant_meshes" in _DOMAIN_SUPPORT_MAP["D2"]
-    assert "natron" in _DOMAIN_SUPPORT_MAP["D1"]
+    assert {"vehicle_dynamics_sim", "unified_multiphysics", "video_to_audio_foley", "lipsync_visemes", "glb_meshopt_compress"}.issubset(cue_keys)
+    assert "pychrono" in _DOMAIN_PREFERRED_ORDER["D4"]
+    assert "genesis" in _DOMAIN_PREFERRED_ORDER["D4"]
+    assert "gltfpack" in _DOMAIN_SUPPORT_MAP["D2"]
+    assert "thinksound" in _DOMAIN_SUPPORT_MAP["D1"]

@@ -10,6 +10,7 @@ from typing import Any
 
 from o3d.audio.sfx_library import (
     ROOM_REVERB_PRESETS,
+    extract_duration_from_prompt,
     plan_audio_cues,
     search_external_sfx,
 )
@@ -20,6 +21,11 @@ from o3d.audio.spatial_foley import (
     mux_audio_video,
     render_cue_sheet,
     synthesize_soundscape,
+)
+from o3d.audio.v2a import (
+    SURFACE_ACOUSTIC_PROFILES,
+    discover_v2a_backends,
+    generate_v2a_audio,
 )
 from o3d.audit.checks import audit_audio_deliverable
 
@@ -77,7 +83,11 @@ def _cmd_plan(args: argparse.Namespace) -> int:
                     args.duration = 12.0
             if not args.domain:
                 args.domain = str(proj_dict.get("domain") or sdata.get("domain") or "") or None
-    dur = float(args.duration if args.duration is not None else 12.0)
+    if args.duration is not None:
+        dur = float(args.duration)
+    else:
+        parsed_dur = extract_duration_from_prompt(prompt)
+        dur = float(parsed_dur) if parsed_dur is not None else 12.0
     sheet = plan_audio_cues(
         prompt,
         duration_s=dur,
@@ -217,6 +227,45 @@ def _cmd_measure(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_v2a(args: argparse.Namespace) -> int:
+    if getattr(args, "list_backends", False):
+        res = discover_v2a_backends()
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(f"V2A backends (recommended={res['recommended'] or 'none'}):")
+            for bid, info in res["backends"].items():
+                mark = "READY" if info["installed"] else "not_installed"
+                print(f"  - {bid:14s} [{mark:13s}] {info['name']} ({info['license']}, >= {info['vram_min_gb']} GB VRAM)")
+        return 0
+
+    if not args.video or not args.out:
+        print("Error: --video and --out are required unless using --list-backends.", file=sys.stderr)
+        return 2
+
+    res = generate_v2a_audio(
+        args.video,
+        args.out,
+        prompt=args.prompt or "",
+        surface=args.surface,
+        negative_prompt=args.negative_prompt,
+        backend=args.backend,
+        target_lufs=args.target_lufs,
+        manifest_out=args.manifest,
+        custom_cmd=args.cmd,
+        dry_run=bool(args.dry_run),
+    )
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        tag = "DRY-RUN" if res.get("dry_run") else "GENERATED"
+        print(
+            f"[o3d audio v2a] {tag} backend={res['backend']} surface={res['surface_class']} "
+            f"out={res['out_wav']}"
+        )
+    return 0
+
+
 def _cmd_audit(args: argparse.Namespace) -> int:
     res = audit_audio_deliverable(
         args.media,
@@ -310,6 +359,29 @@ def register_cli(subparsers: Any) -> argparse.ArgumentParser:
     p_m.add_argument("wav")
     p_m.add_argument("--json", action="store_true")
     p_m.set_defaults(func=_cmd_measure)
+
+    p_v2a = sub.add_parser(
+        "v2a",
+        help="Frame-synchronized Video-to-Audio (AI Foley: ThinkSound / MMAudio V2 / HunyuanVideo-Foley) + -14 LUFS mastering",
+    )
+    p_v2a.add_argument("--list-backends", action="store_true", help="List available local/configured V2A engines")
+    p_v2a.add_argument("--video", default=None, help="Input silent rendered MP4/MOV video")
+    p_v2a.add_argument("--out", default=None, help="Output mastered 48kHz 24-bit WAV path")
+    p_v2a.add_argument("--prompt", default="", help="Scene acoustic description (augmented automatically by --surface)")
+    p_v2a.add_argument(
+        "--surface",
+        default=None,
+        choices=sorted(SURFACE_ACOUSTIC_PROFILES.keys()),
+        help="Physical contact surface class for automatic acoustic & negative-prompt guardrails",
+    )
+    p_v2a.add_argument("--negative-prompt", default=None, help="Additional acoustic exclusions")
+    p_v2a.add_argument("--backend", default="auto", choices=("auto", "thinksound", "mmaudio_v2", "hunyuan_foley", "custom_cmd"))
+    p_v2a.add_argument("--cmd", default=None, help="Optional custom V2A command template ({video}, {out}, {prompt}, {negative_prompt})")
+    p_v2a.add_argument("--manifest", default=None, help="Optional output audio_manifest.json path")
+    p_v2a.add_argument("--target-lufs", type=float, default=-14.0)
+    p_v2a.add_argument("--dry-run", action="store_true", help="Resolve backend and surface-grounded prompts without executing")
+    p_v2a.add_argument("--json", action="store_true")
+    p_v2a.set_defaults(func=_cmd_v2a)
 
     p_aud = sub.add_parser("audit", help="Audit WAV or MP4 for non-silent audio track, -14 LUFS compliance & real CC0 SFX provenance")
     p_aud.add_argument("media", help="Path to mastered WAV or final MP4/MOV video")

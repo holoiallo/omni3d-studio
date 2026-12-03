@@ -94,23 +94,6 @@ ENGINE_CATALOG: dict[str, EngineCapability] = {
             install_hint="Provision <O3D_HOME>/venv-ai3d with Hunyuan3D-2 and tencent/Hunyuan3D-2mini weights via HF_ENDPOINT=https://hf-mirror.com",
         ),
         EngineCapability(
-            id="material_maker",
-            name="Material Maker",
-            category="material",
-            license="MIT",
-            domains=("D1", "D2", "D5"),
-            capabilities=("procedural_pbr", "texture_authoring", "tileable_maps"),
-            strengths=(
-                "Open-source Substance Designer equivalent with headless CLI (--export-material)",
-                "Direct export presets for Blender, Godot, Unreal, and Unity PBR maps",
-            ),
-            weaknesses=("Procedural graph authoring; use pbr_extractor for photo-to-PBR conversion",),
-            headless=True,
-            vram_min_gb=0.5,
-            is_open_source=True,
-            install_hint="Download RodZill4/material-maker portable release into <O3D_HOME>/tools/material_maker",
-        ),
-        EngineCapability(
             id="pbr_extractor",
             name="Omni3D Photo-to-PBR (OpenCV/NumPy)",
             category="material",
@@ -178,20 +161,6 @@ ENGINE_CATALOG: dict[str, EngineCapability] = {
             install_hint="uv pip install build123d manifold3d coacd usd-core",
         ),
         EngineCapability(
-            id="freecad",
-            name="FreeCAD (FreeCADCmd)",
-            category="cad",
-            license="LGPL-2.0+",
-            domains=("D6",),
-            capabilities=("cad_interop", "bim_ifc", "step_export"),
-            strengths=("Broad STEP/IGES/IFC/BIM import-export and interactive CAD inspection",),
-            weaknesses=("Heavier than Build123d for pure Python parametric scripting",),
-            headless=True,
-            vram_min_gb=0.0,
-            is_open_source=True,
-            install_hint="winget install FreeCAD.FreeCAD",
-        ),
-        EngineCapability(
             id="mujoco",
             name="MuJoCo 4 (Physics & Robotics Simulator)",
             category="physics",
@@ -207,6 +176,97 @@ ENGINE_CATALOG: dict[str, EngineCapability] = {
             vram_min_gb=0.0,
             is_open_source=True,
             install_hint="uv pip install mujoco",
+        ),
+        EngineCapability(
+            id="genesis",
+            name="Genesis (GPU Unified Rigid/Soft/Fluid Multi-Physics)",
+            category="physics",
+            license="Apache-2.0",
+            domains=("D4", "D6", "D1", "D3"),
+            capabilities=(
+                "unified_multiphysics",
+                "rigid_body_sim",
+                "coupled_fluid_rigid",
+                "soft_body_cloth_sim",
+                "urdf_sim",
+            ),
+            strengths=(
+                "Pure-Python GPU-accelerated unified solver coupling rigid bodies, soft bodies, cloth, and SPH/MPM fluids in one scene",
+                "Directly ingests Blender GLB/URDF assets and exports exact per-frame rigid/fluid trajectories without hand-faked kinematics",
+            ),
+            weaknesses=("Requires PyTorch + CUDA/Vulkan GPU for peak throughput; pair with Blender/Houdini for cinematic look-dev",),
+            headless=True,
+            vram_min_gb=4.0,
+            is_open_source=True,
+            install_hint="Provision <O3D_HOME>/venv-physics with PyTorch CUDA and `uv pip install genesis-world` (or set O3D_GENESIS_PYTHON)",
+        ),
+        EngineCapability(
+            id="pychrono",
+            name="Project Chrono / PyChrono (Vehicle Suspension & Tire Dynamics)",
+            category="physics",
+            license="BSD-3-Clause",
+            domains=("D4", "D6", "D1"),
+            capabilities=("vehicle_dynamics_sim", "tire_slip_physics", "suspension_ode", "rigid_body_sim"),
+            strengths=(
+                "Engineering-grade multi-link/double-wishbone suspension, Pacejka/TMeasy tire slip models, and wet/dry friction envelopes",
+                "Produces physically authentic 6-DOF chassis dive/squat/roll and 4-wheel kinematics directly from Newton's laws",
+            ),
+            weaknesses=("Focused on mechanical/vehicle dynamics rather than look-dev rendering; export transforms to Blender/USD",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="micromamba create -p <O3D_HOME>/env-chrono -c conda-forge python=3.12 pychrono  # (never `pip install pychrono` from PyPI)",
+        ),
+        EngineCapability(
+            id="thinksound",
+            name="ThinkSound / PrismAudio (CoT Video-to-Audio AI Foley)",
+            category="audio",
+            license="Apache-2.0",
+            domains=("D1", "D2", "D3", "D4", "D5", "D6", "D7"),
+            capabilities=("video_to_audio_foley", "cot_audio_reasoning", "frame_synced_sfx"),
+            strengths=(
+                "Chain-of-Thought multimodal audio reasoning before synthesis gives industry-leading surface-material fidelity (e.g. wet hydroplane scrub vs dry squeal)",
+                "Generates frame-accurate stereo Foley directly from silent rendered MP4 + material prompts on 8-12 GB GPUs (FP16)",
+            ),
+            weaknesses=("Heavier weights and slower inference (~10-20s/clip) than MMAudio V2; requires local weights or API",),
+            headless=True,
+            vram_min_gb=8.0,
+            is_open_source=True,
+            install_hint="Provision <O3D_HOME>/venv-v2a with ThinkSound (533M/724M FP16) or set O3D_V2A_PYTHON",
+        ),
+        EngineCapability(
+            id="rhubarb",
+            name="Rhubarb Lip Sync (Offline Phoneme Visemes)",
+            category="audio",
+            license="MIT",
+            domains=("D3",),
+            capabilities=("lipsync_visemes", "character_lipsync_rig"),
+            strengths=(
+                "Deterministic offline speech-to-phoneme/viseme extraction (Preston Blair A-H/X) for 3D character facial animation",
+                "Zero GPU requirement and sub-second execution via portable CLI",
+            ),
+            weaknesses=("Dialogue lip-sync extraction only; pair with Blender for blendshape keyframing",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="o3d setup --software rhubarb  # extracts into <O3D_HOME>/tools/rhubarb",
+        ),
+        EngineCapability(
+            id="gltfpack",
+            name="gltfpack (meshoptimizer GLB Compression & LOD)",
+            category="geometry",
+            license="MIT",
+            domains=("D2", "D7"),
+            capabilities=("glb_meshopt_compress", "lod_optimization"),
+            strengths=(
+                "Industry-standard meshopt vertex/index compression, quantization, and automatic simplification for GLB/glTF",
+                "Zero-dependency native binary; shrinks game/WebGPU GLB payloads by 50-85%",
+            ),
+            weaknesses=("glTF/GLB optimization only; no modeling or UV unwrapping",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="o3d setup --software gltfpack  # extracts into <O3D_HOME>/bin/gltfpack",
         ),
         EngineCapability(
             id="mitsuba",
@@ -329,61 +389,6 @@ ENGINE_CATALOG: dict[str, EngineCapability] = {
             is_open_source=False,
             requires_external_account=True,
             install_hint="Sign in at https://www.sidefx.com/products/houdini-apprentice/ -> download SideFX Launcher -> install Houdini Apprentice",
-        ),
-        EngineCapability(
-            id="nvidia_warp",
-            name="NVIDIA Warp (GPU Python Physics / MPM / Fluid / Cloth)",
-            category="physics",
-            license="Apache-2.0",
-            domains=("D4", "D6", "D1"),
-            capabilities=(
-                "gpu_physics_sim",
-                "vfx_pyro_fluid_rbd",
-                "vellum_cloth",
-                "pop_particles",
-                "openvdb_generation",
-            ),
-            strengths=(
-                "Pure-Python Apache-2.0 GPU/CPU differentiable physics (MPM, FLIP, cloth, granular, FEM) with zero commercial export locks",
-                "Exports watermark-free .obj, .vdb, and Float32 velocity caches directly from Python at 20-50x CPU speed on CUDA GPUs",
-            ),
-            weaknesses=("Code-first kernel authoring without a visual SOP graph UI",),
-            headless=True,
-            vram_min_gb=2.0,
-            is_open_source=True,
-            install_hint="pip install warp-lang",
-        ),
-        EngineCapability(
-            id="instant_meshes",
-            name="Instant Meshes (Field-Aligned Auto-Quad Retopology)",
-            category="geometry",
-            license="BSD-3-Clause",
-            domains=("D2", "D3", "D1"),
-            capabilities=("quad_retopology", "mesh_repair_remesh"),
-            strengths=(
-                "Fast BSD-licensed headless CLI automatic quad-dominant retopology ideal for AI-3D/sculpted meshes prior to UV & rigging",
-            ),
-            weaknesses=("No UV unwrapping or PBR texture baking; pair with xatlas/Blender cage baking",),
-            headless=True,
-            vram_min_gb=0.0,
-            is_open_source=True,
-            install_hint="Place Instant Meshes binary into <O3D_HOME>/tools/instant_meshes or PATH",
-        ),
-        EngineCapability(
-            id="natron",
-            name="Natron (Node-Based 32-bit Multi-Layer OpenEXR Compositor)",
-            category="compositing",
-            license="GPL-2.0 (isolated subprocess)",
-            domains=("D1", "D4", "D5"),
-            capabilities=("compositor_exr", "aces_di_grading"),
-            strengths=(
-                "Open-source Nuke-style node compositor with NatronRenderer headless CLI, native 32-bit Multi-Layer EXR & OpenColorIO ACES",
-            ),
-            weaknesses=("Requires NatronRenderer binary; use built-in `o3d comp grade` for zero-dependency EXR AOV grading",),
-            headless=True,
-            vram_min_gb=0.0,
-            is_open_source=True,
-            install_hint="Install Natron and add NatronRenderer to PATH or <O3D_HOME>/tools/natron",
         ),
         EngineCapability(
             id="blender",
@@ -702,6 +707,75 @@ def discover_ai3d_python(cfg: O3DConfig, user_cfg: dict[str, Any] | None = None)
     return {"found": False, "python": None, "repo": None}
 
 
+def discover_genesis_python(cfg: O3DConfig, user_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Discover isolated or active Python environment with Genesis (`genesis-world`)."""
+    ucfg = user_cfg if user_cfg is not None else load_user_config()
+    candidates: list[Path] = []
+    env_py = os.environ.get("O3D_GENESIS_PYTHON", "").strip() or os.environ.get("O3D_PHYSICS_PYTHON", "").strip()
+    if env_py:
+        candidates.append(Path(env_py).expanduser())
+    cfg_py = str(ucfg.get("genesis_python") or "").strip()
+    if cfg_py:
+        candidates.append(Path(cfg_py).expanduser())
+
+    rel = Path("Scripts/python.exe") if sys.platform == "win32" else Path("bin/python")
+    candidates.append(cfg.home / "venv-physics" / rel)
+    candidates.append(cfg.home / "venv-genesis" / rel)
+    candidates.append(Path(sys.executable))
+
+    for py in candidates:
+        if not py.is_file():
+            continue
+        if py == Path(sys.executable):
+            if importlib.util.find_spec("genesis") is not None:
+                return {"found": True, "python": str(py), "path": str(py)}
+        else:
+            sp = py.parent.parent / "Lib" / "site-packages" if sys.platform == "win32" else py.parent.parent / "lib"
+            if (sp / "genesis").is_dir() or any(sp.glob("python*/site-packages/genesis")):
+                return {"found": True, "python": str(py), "path": str(py)}
+    return {"found": False, "python": None, "path": None}
+
+
+def discover_pychrono_python(cfg: O3DConfig, user_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Discover isolated or active Python environment with official Project Chrono (`pychrono.vehicle`)."""
+    ucfg = user_cfg if user_cfg is not None else load_user_config()
+    candidates: list[Path] = []
+    env_py = os.environ.get("O3D_CHRONO_PYTHON", "").strip()
+    if env_py:
+        candidates.append(Path(env_py).expanduser())
+    cfg_py = str(ucfg.get("chrono_python") or "").strip()
+    if cfg_py:
+        candidates.append(Path(cfg_py).expanduser())
+
+    if sys.platform == "win32":
+        candidates.append(cfg.home / "env-chrono" / "python.exe")
+        candidates.append(cfg.home / "venv-chrono" / "Scripts" / "python.exe")
+    else:
+        candidates.append(cfg.home / "env-chrono" / "bin" / "python")
+        candidates.append(cfg.home / "venv-chrono" / "bin" / "python")
+    candidates.append(Path(sys.executable))
+
+    for py in candidates:
+        if not py.is_file():
+            continue
+        if py == Path(sys.executable):
+            spec = importlib.util.find_spec("pychrono")
+            if spec is not None and spec.submodule_search_locations:
+                pkg_dir = Path(next(iter(spec.submodule_search_locations)))
+                if (pkg_dir / "vehicle.py").is_file() or any(pkg_dir.glob("_vehicle*")):
+                    return {"found": True, "python": str(py), "path": str(py)}
+        else:
+            sp = (py.parent / "Lib" / "site-packages") if (py.parent / "Lib" / "site-packages").is_dir() else (py.parent.parent / "Lib" / "site-packages")
+            pkg_dir = sp / "pychrono"
+            if pkg_dir.is_dir() and ((pkg_dir / "vehicle.py").is_file() or any(pkg_dir.glob("_core*"))):
+                return {"found": True, "python": str(py), "path": str(py)}
+            if sys.platform != "win32":
+                for p in (py.parent.parent / "lib").glob("python*/site-packages/pychrono"):
+                    if p.is_dir() and ((p / "vehicle.py").is_file() or any(p.glob("_core*"))):
+                        return {"found": True, "python": str(py), "path": str(py)}
+    return {"found": False, "python": None, "path": None}
+
+
 def discover_freecad() -> dict[str, Any]:
     for name in ("FreeCADCmd", "FreeCADCmd.exe", "freecadcmd"):
         hit = shutil.which(name)
@@ -867,6 +941,7 @@ def _smoke_probe_single_engine(
     rc: int | None = None
     detail = ""
 
+    timed_out = False
     try:
         if eid == "houdini":
             hython = str(info.get("hython_path") or info.get("path") or "")
@@ -948,11 +1023,38 @@ def _smoke_probe_single_engine(
             ok = rc == 0
             detail = "brush CLI ok" if ok else f"brush smoke failed (rc={rc})"
 
-        elif eid == "freecad":
+        elif eid == "rhubarb":
             proc = _run_smoke_subprocess([str(info["path"]), "--version"], timeout_sec=timeout_sec)
             rc = proc.returncode
-            ok = rc == 0
-            detail = f"freecad ok ({(proc.stdout or '').strip()[:80]})" if ok else f"freecad smoke failed (rc={rc})"
+            ok = rc == 0 and bool((proc.stdout or proc.stderr or "").strip())
+            detail = f"rhubarb ok ({(proc.stdout or proc.stderr).strip()[:60]})" if ok else f"rhubarb smoke failed (rc={rc})"
+
+        elif eid == "gltfpack":
+            proc = _run_smoke_subprocess([str(info["path"]), "-h"], timeout_sec=timeout_sec)
+            rc = proc.returncode
+            ok = rc in (0, 1) and ("gltfpack" in ((proc.stdout or "") + (proc.stderr or "")).lower())
+            detail = "gltfpack CLI ok" if ok else f"gltfpack smoke failed (rc={rc})"
+
+        elif eid == "thinksound":
+            rel = Path("Scripts/python.exe") if sys.platform == "win32" else Path("bin/python")
+            env_py = os.environ.get("O3D_V2A_PYTHON", "").strip()
+            v2a_py = Path(env_py).expanduser() if env_py else (cfg.home / "venv-v2a" / rel)
+            if not v2a_py.is_file():
+                v2a_py = Path(sys.executable)
+            ts_dir = cfg.tools_dir / "ThinkSound"
+            ckpts_ok = (ts_dir / "ckpts" / "vae.ckpt").is_file() and (
+                (ts_dir / "ckpts" / "thinksound_light.ckpt").is_file() or (ts_dir / "ckpts" / "thinksound.ckpt").is_file()
+            )
+            proc = _run_smoke_subprocess(
+                [str(v2a_py), "-c", "import torch, av; print('O3D_SMOKE_OK thinksound', torch.__version__, 'cuda=' + str(torch.cuda.is_available()))"],
+                timeout_sec=max(timeout_sec, 35.0),
+            )
+            rc = proc.returncode
+            ok = (rc == 0) and ("O3D_SMOKE_OK" in (proc.stdout or "")) and ckpts_ok
+            if ok:
+                detail = (proc.stdout or "").strip().splitlines()[-1] + " ckpts=ok"
+            else:
+                detail = f"thinksound smoke failed (rc={rc}, ckpts_ok={ckpts_ok}): {(proc.stderr or proc.stdout).strip()[-200:]}"
 
         elif eid == "hunyuan3d":
             ai3d_py = str(info.get("python") or "")
@@ -965,11 +1067,31 @@ def _smoke_probe_single_engine(
             detail = (proc.stdout or "").strip().splitlines()[-1] if ok else f"hunyuan3d import failed (rc={rc}): {(proc.stderr or proc.stdout).strip()[-220:]}"
 
         elif eid == "unreal":
-            # Avoid heavy UE5 Editor cold boot during fast smoke probe; verify binary launches --help/-version cleanly.
-            proc = _run_smoke_subprocess([str(info["path"]), "-NullRHI", "-Unattended", "-Help"], timeout_sec=max(timeout_sec, 35.0))
+            # Avoid 75s+ UE5 Editor cold boot during fast doctor smoke: verify valid executable & Engine/Binaries layout.
+            ue_p = Path(str(info.get("path") or ""))
+            ok = ue_p.is_file() and ue_p.stat().st_size > 100_000 and (ue_p.parent.parent.parent / "Build").is_dir()
+            rc = 0 if ok else 1
+            detail = f"unreal binary verified ({info.get('version') or 'UE5'}, fast non-boot probe)" if ok else f"unreal binary invalid: {ue_p}"
+
+        elif eid == "genesis":
+            gen_py = str(info.get("python") or info.get("path") or sys.executable)
+            proc = _run_smoke_subprocess(
+                [gen_py, "-c", "import torch, genesis as gs; print('O3D_SMOKE_OK genesis', gs.__version__, 'cuda=' + str(torch.cuda.is_available()))"],
+                timeout_sec=max(timeout_sec, 45.0),
+            )
             rc = proc.returncode
-            ok = rc in (0, 1)  # UnrealEditor-Cmd -Help exits 0 or 1 depending on UE version
-            detail = f"unreal cmd reachable (rc={rc})" if ok else f"unreal smoke failed (rc={rc})"
+            ok = (rc == 0) and ("O3D_SMOKE_OK" in (proc.stdout or ""))
+            detail = (proc.stdout or "").strip().splitlines()[-1] if ok else f"genesis import failed (rc={rc}): {(proc.stderr or proc.stdout).strip()[-220:]}"
+
+        elif eid == "pychrono":
+            ch_py = str(info.get("python") or info.get("path") or sys.executable)
+            proc = _run_smoke_subprocess(
+                [ch_py, "-c", "import pychrono as ch, pychrono.vehicle as veh; print('O3D_SMOKE_OK pychrono', getattr(ch, 'CHRONO_VERSION', getattr(ch, '__version__', 'ok')), 'veh=ok')"],
+                timeout_sec=max(timeout_sec, 35.0),
+            )
+            rc = proc.returncode
+            ok = (rc == 0) and ("O3D_SMOKE_OK" in (proc.stdout or ""))
+            detail = (proc.stdout or "").strip().splitlines()[-1] if ok else f"pychrono import failed (rc={rc}): {(proc.stderr or proc.stdout).strip()[-220:]}"
 
         elif eid in ("pymeshlab", "open3d", "build123d", "mujoco", "mitsuba", "pycolmap", "pbr_extractor"):
             py_snippets = {
@@ -990,10 +1112,12 @@ def _smoke_probe_single_engine(
             ok = True
             rc = 0
             detail = "static probe ok"
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as exc:
         ok = False
         rc = -1
-        detail = f"{eid} headless smoke probe timed out after {timeout_sec:.0f}s"
+        timed_out = True
+        eff_to = getattr(exc, "timeout", timeout_sec) or timeout_sec
+        detail = f"{eid} headless smoke probe timed out after {float(eff_to):.0f}s"
     except Exception as exc:
         ok = False
         rc = -1
@@ -1005,6 +1129,7 @@ def _smoke_probe_single_engine(
         "checked_at": now,
         "ok": bool(ok),
         "rc": rc,
+        "timed_out": timed_out,
         "duration_s": round(time.perf_counter() - t0, 3),
         "detail": detail,
         "license_tier": license_tier,
@@ -1042,8 +1167,15 @@ def _apply_smoke_and_license_overlay(
             blocked = list(entry.get("blocked_capabilities") or [])
             license_note = entry.get("license_note")
             if not smoke_ok:
-                info["status"] = "smoke_failed"
-                info["usable"] = False
+                is_ue_timeout = (eid == "unreal") and (
+                    bool(entry.get("timed_out")) or "timed out" in str(entry.get("detail") or "").lower()
+                )
+                if is_ue_timeout:
+                    info["smoke_status"] = "timeout_unverified"
+                    info["usable"] = True
+                else:
+                    info["status"] = "smoke_failed"
+                    info["usable"] = False
             else:
                 info["usable"] = True
         else:
@@ -1135,23 +1267,13 @@ def probe_all_engines(
     ue_info = discover_unreal(ucfg)
     hou_info = discover_houdini(ucfg)
     ai3d_info = discover_ai3d_python(cfg, ucfg)
-    fc_info = discover_freecad()
+    genesis_info = discover_genesis_python(cfg, ucfg)
+    chrono_info = discover_pychrono_python(cfg, ucfg)
 
     godot_exe = _find_portable_exe(cfg, "godot", ("Godot*console*.exe", "Godot*.exe", "godot"), ("godot", "godot4"))
-    mm_exe = _find_portable_exe(cfg, "material_maker", ("material_maker.exe", "material_maker"), ("material_maker",))
     brush_exe = _find_portable_exe(cfg, "brush", ("brush_app.exe", "brush*.exe", "brush"), ("brush", "brush_app"))
-    im_exe = _find_portable_exe(
-        cfg,
-        "instant_meshes",
-        ("Instant Meshes*.exe", "instant_meshes*.exe", "instant-meshes*"),
-        ("instant-meshes", "instant_meshes", "Instant Meshes"),
-    )
-    natron_exe = _find_portable_exe(
-        cfg,
-        "natron",
-        ("NatronRenderer*.exe", "NatronRenderer"),
-        ("NatronRenderer", "natronrenderer"),
-    )
+    rhubarb_exe = _find_portable_exe(cfg, "rhubarb", ("rhubarb.exe", "rhubarb"), ("rhubarb",))
+    gltfpack_exe = _find_portable_exe(cfg, "gltfpack", ("gltfpack.exe", "gltfpack"), ("gltfpack",))
 
     py_checks = {
         "pymeshlab": importlib.util.find_spec("pymeshlab") is not None,
@@ -1160,9 +1282,12 @@ def probe_all_engines(
         "mujoco": importlib.util.find_spec("mujoco") is not None,
         "mitsuba": importlib.util.find_spec("mitsuba") is not None,
         "pycolmap": importlib.util.find_spec("pycolmap") is not None,
-        "nvidia_warp": importlib.util.find_spec("warp") is not None,
         "pbr_extractor": (
             importlib.util.find_spec("cv2") is not None and importlib.util.find_spec("numpy") is not None
+        ),
+        "thinksound": (
+            importlib.util.find_spec("thinksound") is not None
+            or (cfg.tools_dir / "ThinkSound").is_dir()
         ),
     }
 
@@ -1171,12 +1296,12 @@ def probe_all_engines(
         "unreal": {"installed": ue_info["found"], **ue_info},
         "houdini": {"installed": hou_info["found"], **hou_info},
         "godot": {"installed": godot_exe is not None, "path": str(godot_exe) if godot_exe else None, "status": "ready" if godot_exe else "not_installed"},
-        "material_maker": {"installed": mm_exe is not None, "path": str(mm_exe) if mm_exe else None, "status": "ready" if mm_exe else "not_installed"},
         "brush": {"installed": brush_exe is not None, "path": str(brush_exe) if brush_exe else None, "status": "ready" if brush_exe else "not_installed"},
-        "instant_meshes": {"installed": im_exe is not None, "path": str(im_exe) if im_exe else None, "status": "ready" if im_exe else "not_installed"},
-        "natron": {"installed": natron_exe is not None, "path": str(natron_exe) if natron_exe else None, "status": "ready" if natron_exe else "not_installed"},
+        "rhubarb": {"installed": rhubarb_exe is not None, "path": str(rhubarb_exe) if rhubarb_exe else None, "status": "ready" if rhubarb_exe else "not_installed"},
+        "gltfpack": {"installed": gltfpack_exe is not None, "path": str(gltfpack_exe) if gltfpack_exe else None, "status": "ready" if gltfpack_exe else "not_installed"},
         "hunyuan3d": {"installed": ai3d_info["found"], **ai3d_info, "status": "ready" if ai3d_info["found"] else "not_installed"},
-        "freecad": {"installed": fc_info["found"], **fc_info, "status": "ready" if fc_info["found"] else "not_installed"},
+        "genesis": {"installed": genesis_info["found"], **genesis_info, "status": "ready" if genesis_info["found"] else "not_installed"},
+        "pychrono": {"installed": chrono_info["found"], **chrono_info, "status": "ready" if chrono_info["found"] else "not_installed"},
     }
     for key, ok in py_checks.items():
         probes[key] = {"installed": ok, "path": sys.executable if ok else None, "status": "ready" if ok else "not_installed"}

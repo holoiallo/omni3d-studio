@@ -35,6 +35,7 @@ ORDERED_TOOL_MODULES: tuple[str, ...] = (
     "o3d.cad.mcp_tools",
     "o3d.gs3d.mcp_tools",
     "o3d.bridge.mcp_tools",
+    "o3d.review",
     "o3d.memory",
 )
 

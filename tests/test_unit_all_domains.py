@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import inspect
 import json
 import os
 import struct
@@ -744,6 +745,9 @@ def _extract_tool_names(server: Any) -> set[str]:
             result = fn()
         except TypeError:
             continue
+        if inspect.iscoroutine(result):
+            import asyncio
+            result = asyncio.run(result)
         if isinstance(result, dict):
             names.update(str(k) for k in result)
         elif isinstance(result, (list, tuple, set)):

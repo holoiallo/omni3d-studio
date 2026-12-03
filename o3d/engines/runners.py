@@ -936,14 +936,56 @@ def exec_engine_script(
     params: dict[str, Any] | None = None,
     uproject: str | Path | None = None,
     render_offscreen: bool = False,
+    blend_path: str | Path | None = None,
+    silent_ecores: int = 4,
 ) -> dict[str, Any]:
-    """Universal programmable script executor across Houdini, UE5, Godot, Mitsuba, MuJoCo, and Python 3D engines."""
+    """Universal programmable script executor across Blender, Houdini, UE5, Godot, Mitsuba, MuJoCo, and Python 3D engines."""
     eng = engine.strip().lower()
     sp = Path(script_path).expanduser().resolve()
     if not sp.is_file():
         raise EngineRunError(f"Script file not found: {sp}")
     script_params = dict(params or {})
 
+    if eng == "blender":
+        from o3d.config import get_config
+        from o3d.run_queue import run as queue_run
+
+        cfg = get_config(probe_blender=True)
+        bl_exe = getattr(cfg, "blender_exe", None)
+        if not bl_exe or not Path(bl_exe).is_file():
+            raise EngineRunError("Blender >= 4.2 is not installed or configured.")
+        with tempfile.TemporaryDirectory(prefix="o3d_blender_exec_") as td:
+            receipt = Path(td) / "receipt.json"
+            cmd = [str(bl_exe), "--background", "--factory-startup"]
+            if blend_path:
+                bp = Path(blend_path).expanduser().resolve()
+                if not bp.is_file():
+                    raise EngineRunError(f"Blend file not found: {bp}")
+                cmd.append(str(bp))
+            cmd.extend(["--python", str(sp)])
+            env = dict(os.environ)
+            env["O3D_PARAMS_JSON"] = json.dumps(script_params)
+            env["O3D_RECEIPT_JSON"] = str(receipt)
+            proc = queue_run(
+                cmd,
+                lane="blender",
+                label=f"blender:exec:{sp.name}",
+                env=env,
+                capture=True,
+                timeout=1800.0,
+                silent_ecores=max(0, int(silent_ecores)),
+            )
+            data = json.loads(receipt.read_text(encoding="utf-8")) if receipt.is_file() else None
+            return {
+                "ok": proc.returncode == 0,
+                "engine": "blender",
+                "returncode": proc.returncode,
+                "script_path": str(sp),
+                "blend_path": str(Path(blend_path).expanduser().resolve()) if blend_path else None,
+                "script_result": data,
+                "stdout_tail": (proc.stdout or "")[-1200:],
+                "stderr_tail": (proc.stderr or "")[-1200:],
+            }
     if eng == "houdini":
         return run_houdini_job("run_script", {"script_path": str(sp), "script_params": script_params})
     if eng == "unreal":
@@ -978,6 +1020,37 @@ def exec_engine_script(
                 "stdout_tail": (proc.stdout or "")[-1000:],
                 "stderr_tail": (proc.stderr or "")[-1000:],
             }
+    if eng in ("genesis", "pychrono"):
+        from o3d.config import get_config
+        from o3d.engines.registry import discover_genesis_python, discover_pychrono_python
+
+        cfg = get_config(probe_blender=False)
+        info = discover_pychrono_python(cfg) if eng == "pychrono" else discover_genesis_python(cfg)
+        py_exe = info.get("python") or info.get("path")
+        if not info.get("found") or not py_exe or not Path(py_exe).is_file():
+            raise EngineRunError(
+                f"{eng} isolated Python environment not found. Provision `<O3D_HOME>/{'env-chrono' if eng == 'pychrono' else 'venv-physics'}`."
+            )
+        with tempfile.TemporaryDirectory(prefix=f"o3d_{eng}_exec_") as td:
+            receipt = Path(td) / "receipt.json"
+            proc = _run_subprocess(
+                [str(py_exe), str(sp)],
+                env={
+                    "O3D_PARAMS_JSON": json.dumps(script_params),
+                    "O3D_RECEIPT_JSON": str(receipt),
+                },
+                timeout=900.0,
+            )
+            data = json.loads(receipt.read_text(encoding="utf-8")) if receipt.is_file() else None
+            return {
+                "ok": proc.returncode == 0,
+                "engine": eng,
+                "python": str(py_exe),
+                "returncode": proc.returncode,
+                "script_result": data,
+                "stdout_tail": (proc.stdout or "")[-1200:],
+                "stderr_tail": (proc.stderr or "")[-1200:],
+            }
     if eng in ("mitsuba", "mujoco", "pymeshlab", "open3d", "build123d", "pycolmap"):
         with tempfile.TemporaryDirectory(prefix=f"o3d_{eng}_exec_") as td:
             receipt = Path(td) / "receipt.json"
@@ -999,5 +1072,5 @@ def exec_engine_script(
                 "stderr_tail": (proc.stderr or "")[-1000:],
             }
     raise EngineRunError(
-        f"Unsupported exec engine '{engine}'. Expected: houdini | unreal | godot | mitsuba | mujoco | pymeshlab | open3d | build123d | pycolmap"
+        f"Unsupported exec engine '{engine}'. Expected: blender | houdini | unreal | godot | pychrono | genesis | mitsuba | mujoco | pymeshlab | open3d | build123d | pycolmap"
     )
