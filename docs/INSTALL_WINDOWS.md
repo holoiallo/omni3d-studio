@@ -1,6 +1,6 @@
 # Windows 10 / 11 Detailed Installation & Expansion Guide
 
-[Back to README (EN)](../README.md) | [返回中文总览](../README.zh-CN.md)
+[返回中文主页 (README.md)](../README.md) | [English README](../README.en.md)
 
 This guide walks Windows users from a completely fresh machine to a verified Omni3D Studio setup, including optional 3D engines, companion CC0 asset libraries, secondary-drive (`D:`/`E:`) storage, and common Windows troubleshooting.
 
@@ -95,7 +95,7 @@ o3d setup --software material_maker,instant_meshes,brush --software-only
 ```powershell
 o3d setup --software py-cad --software-only      # build123d, manifold3d, coacd
 o3d setup --software py-mesh --software-only     # pymeshlab, open3d, trimesh, xatlas
-o3d setup --software py-sim --software-only      # mujoco, warp-lang (NVIDIA Warp GPU physics)
+o3d setup --software py-sim --software-only      # mujoco (robotics & rigid-body contact; use venv-physics for Genesis / env-chrono for PyChrono)
 o3d setup --software py-render --software-only   # mitsuba (differentiable path tracer)
 o3d setup --software py-sfm --software-only      # pycolmap (photogrammetry)
 o3d setup --software py-ai3d --software-only     # huggingface-hub, opencv-python-headless
