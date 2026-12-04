@@ -32,7 +32,14 @@ Avoid default symmetrical Bezier ease-in/out on every cut — it produces sluggi
 - **Outlines (Line Art & Inverted Hull)**:
   - **Grease Pencil Line Art Modifier**: Best for architectural/mecha contour + crease lines with per-camera occlusion and thickness tapering.
   - **Inverted Hull (Solidify `Flip Normals` + `Backface Culling`)**: Fast, rock-solid silhouette ink borders for stylized characters and 3D typography.
-- **Color Management for NPR**: When exact brand hex codes or graphic poster palettes are required, test `AgX` vs `Standard` view transform carefully (`AgX` desaturates extreme emissives, which helps filmic bloom but shifts flat UI brand colors).
+- **Color Management for NPR**: When exact brand hex codes or Japanese anime (`popreq` / *Hurray!* / `MToon 1.0`) palettes are required, lock `scene.view_settings.view_transform = 'Standard'` (`AgX` desaturates luminous highlights and cobalt/indigo anime shadows into grey).
+
+---
+
+## 5. Japanese Theatrical Anime NPR (`popreq_vrm_anime` / `blender_popreq_vrm_npr`)
+
+- **Open-Source VRM + MToon 1.0 Stack**: Powered by `saturday06/VRM-Addon-for-Blender` (`<O3D_HOME>/tools/blender_addons/vrm_addon_unpacked`) and CC0 `.vrm` rigged bases (`<O3D_HOME>/hub-cache/vrm_cc0/`) with clean face proxy normals, layered hair, and humanoid bones (`bridges/blender/npr_popreq_anime.py`).
+- **Four Pillars**: (1) `Standard` view transform; (2) high-saturation cool periwinkle/indigo shadow hues (`shade_color_factor`) + warm rose skin shadows; (3) crisp golden rim + ultra-thin Color-Trace (`色トレス`) outlines; (4) Compositor `Fog Glow` Halation + decoupled `Is Camera Ray` sky gradient + `Airlight` depth haze.
 
 ---
 

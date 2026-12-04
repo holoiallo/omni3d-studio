@@ -66,6 +66,11 @@ _STAGE_CUES: dict[str, tuple[str, ...]] = {
         "npr", "toon", "cel", "anime", "grease pencil", "mograph", "cloner",
         "赛璐璐", "三渲二", "卡通", "风格化", "图形动效",
     ),
+    "ae_finishing": (
+        "after effects", "aerender", "extendscript", "aep", "hud", "title card",
+        "optical flares", "deep glow", "kinetic typography", "broadcast title",
+        "片头字幕", "动效包装", "镜头光晕", "赛博hud", "ae合成", "ae精修", "后期包装",
+    ),
 }
 
 
@@ -165,7 +170,7 @@ def plan_production(
         info = probe.get(eid) or {}
         if not info.get("installed"):
             return False
-        if prefer_open_source and eid in {"unreal", "houdini"}:
+        if prefer_open_source and eid in {"unreal", "houdini", "after_effects"}:
             return False
         return True
 
@@ -187,6 +192,7 @@ def plan_production(
     want_optics = _has_cue(low, "spectral_optics")
     want_ue5 = _has_cue(low, "realtime_aaa") or (resolved_domain == "D2" and _is_usable("unreal") and not want_npr)
     want_godot = _has_cue(low, "interactive_web")
+    want_ae_finishing = _has_cue(low, "ae_finishing")
 
     stages: list[dict[str, Any]] = []
     mesh_producers: list[str] = []
@@ -443,6 +449,36 @@ def plan_production(
         k in low for k in ("video", "mp4", "film", "cinematic", "animation", "audio", "sfx", "sound", "foley", "视频", "短片", "动画", "音效", "配音")
     )
     audit_deps = ["stage_assembly_render"]
+    if want_ae_finishing:
+        use_ae = _is_usable("after_effects")
+        fin_engine = "after_effects" if use_ae else _pick_first(("blender",), fallback="blender")
+        stages.append(
+            {
+                "id": "post_finishing_comp",
+                "stage": "2D/2.5D MoGraph, HUD, Title & Optical Lens Finishing",
+                "engine": fin_engine,
+                "installed": _is_usable(fin_engine),
+                "inputs": ["render_frames"],
+                "outputs": ["finishing_aep", "finished_video"] if use_ae else ["composited_frames", "finished_video"],
+                "depends_on": ["stage_assembly_render"],
+                "expert_playbook": (
+                    "references/engines/after-effects-playbook.md"
+                    if use_ae
+                    else "references/engines/cross-engine-handoff.md"
+                ),
+                "fallback_note": (
+                    None
+                    if use_ae
+                    else "Adobe After Effects not installed or excluded by --prefer-open-source; falling back to headless Blender Compositor."
+                ),
+                "command_hint": (
+                    "o3d engines run after_effects --op build_and_render --input ./work/renders/frame_0001.exr --out ./work/ae_finish.mov --title \"TITLE\" --hud \"O3D // 24FPS\" --json"
+                    if use_ae
+                    else "o3d comp --help  # Headless Blender/EXR 32-bit compositor finishing fallback"
+                ),
+            }
+        )
+        audit_deps = ["post_finishing_comp"]
     if want_audio:
         audio_deps = ["hub_assets"] if "hub_assets" in [s["id"] for s in stages] else []
         stages.append(

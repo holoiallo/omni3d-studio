@@ -43,14 +43,14 @@
 
 - **18 套精干零冗余 3D / 物理 / 音频引擎矩阵与智能路由（`o3d route` / `o3d engines`）**
   打破「一切硬塞 Blender」的单一管线，全自动探测本机硬件与 24h TTL 实时无头烟测结果，按各引擎最强生态位协同调度：
-  - **核心 DCC 与实时引擎**：`Blender 5.x`（Cycles OptiX / EEVEE / Grease Pencil / EXR 合成）、`SideFX Houdini 22`（Pyro / FLIP / RBD / Vellum / HeightField / OpenVDB）、`Unreal Engine 5`（Lumen / Nanite / MRQ）、`Godot 4`（轻量秒级 GLB 校验与实时交互）
+  - **核心 DCC、实时与后期引擎**：`Blender 5.x`（Cycles OptiX / EEVEE / Grease Pencil / `Popreq` 式 `VRM MToon 1.0` 日系三渲二 / GPU EXR 节点合成）、`SideFX Houdini 22`（Pyro / FLIP / RBD / Vellum / HeightField / OpenVDB）、`Unreal Engine 5`（Lumen / Nanite / MRQ）、`Godot 4`（轻量秒级 GLB 校验与实时交互）、`After Effects`（可选 32-bit `.aep`/`.jsx` 光学辉光与 HUD 包装精修）
   - **真实多体与统合物理求解**：`Project Chrono 10 (pychrono)`（双叉臂悬架与 Pacejka/TMeasy 轮胎动力学）、`Genesis 1.5`（GPU 统一刚体/柔体/布料/SPH/MPM 耦合）、`MuJoCo 4`（机器人与精密接触动力学）
   - **AI-3D、几何、CAD 与 3DGS**：`Hunyuan3D-2mini`（本地 CUDA 高模生成）、`Build123d`（精准 BREP `.step` / 水密 `.stl`）、`PyMeshLab`、`Open3D`、`Photo-to-PBR`、`gltfpack`（meshopt 压缩与 LOD）、`pycolmap` + `Brush`（WGPU 3DGS）、`Mitsuba 3`（物理光谱焦散与可微渲染专用）
   - **帧同步拟音与口型**：`ThinkSound`（`Apache-2.0` 可商用看片直出帧同步 V2A 拟音，支持材质声学正反向约束）、`Rhubarb Lip Sync`（离线音素口型提取）
 - **纯净 MIT 核心 + 进程隔离式外部引擎桥接**：`o3d/` 核心包零 `import bpy` / `hou` / `unreal`，所有外部 DCC 操作均经由 `bridges/*/` 子进程通过原子 JSON IPC 与跨进程内存保护队列 `o3d.run_queue`（支持静默 E 核限流）执行。
 - **可选「亲审模式」（Direct Review · 3 门禁 HITL 状态机 + Hook 硬拦截）**：通过 `o3d review init` 与 `hooks/omni3d_guard.py` 在全序列渲染前设置三道防浪费关卡：**亲审 1 风格锚点图 → 亲审 2 分色白膜动画（重仿真前锁死走位与物理！）→ 亲审 3 全特效关键帧与耗时预估**，随时可热切回全自动模式。
 - **零 Token 数学/光学/物理/声学硬检门禁（`o3d audit`）**：
-  - 几何与光学：拦截非流形、悬空、非预期穿模、`#FF00FF` 丢贴图紫块、时序闪烁、EXR 分层与分辨率错配；
+  - 几何、视线与光学：拦截非流形、悬空、非预期穿模、全时间轴实体 BVH 视线遮挡（`--los`）、序列曝光过曝/死黑（`--exposure-dir`）、`#FF00FF` 丢贴图紫块、时序闪烁、EXR 分层与分辨率错配；
   - 真实动力学与惯性相机（`o3d audit --dynamics`）：强制校验路面摩擦包络（`FRICTION_ENVELOPE`）、二阶悬架/ODE 真实载荷耦合（`BODY_ODE_COUPLING`，杜绝踏板直驱假倾斜）、追拍相机惯性滞后（`CAMERA_INERTIAL_LAG`，杜绝速度刚性锁定）与路面声学一致性（`SURFACE_AUDIO_MATCH`）；
   - 广播级音频（`o3d audit --audio`）：强制 `-14.0 LUFS`、防纯正弦/低频轰鸣与真实来源溯源清单。
 - **62 个标准 stdio MCP 工具（`omni3d-mcp`）+ 8 大 AI Harness 一键安装**：单一事实源注册到 **Antigravity、Claude Code、Codex、Cursor、Windsurf、Cline/Roo、OpenCode、WorkBuddy**，带 SHA-256 清单追踪与原子卸载。

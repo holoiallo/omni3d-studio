@@ -17,6 +17,7 @@ from o3d.engines.router import enrich_prompt_to_brief, route_task
 from o3d.engines.runners import (
     EngineRunError,
     exec_engine_script,
+    run_after_effects_job,
     run_brush_train,
     run_godot_validate,
     run_houdini_job,
@@ -193,6 +194,23 @@ def _cmd_run(args: argparse.Namespace) -> int:
                     "end_frame": args.steps,
                 },
             )
+        elif eng == "after_effects":
+            ae_params: dict[str, Any] = {
+                "input_path": args.input,
+                "out_path": args.out,
+                "aep_path": getattr(args, "aep", None),
+                "out_aep": getattr(args, "aep", None),
+                "comp_name": getattr(args, "comp", None),
+                "width": args.width,
+                "height": args.height,
+                "fps": getattr(args, "fps", 24),
+                "title": getattr(args, "title", None),
+                "hud_text": getattr(args, "hud", None),
+                "audio_path": getattr(args, "audio", None),
+                "start_frame": getattr(args, "start_frame", None),
+                "end_frame": getattr(args, "end_frame", None),
+            }
+            res = run_after_effects_job(args.op or "probe", {k: v for k, v in ae_params.items() if v is not None})
         elif eng == "houdini_pyro_cycles":
             res = run_houdini_pyro_to_cycles(
                 args.out,
@@ -349,6 +367,7 @@ def register_engines_cli(subparsers: Any) -> argparse.ArgumentParser:
             "hunyuan3d",
             "unreal",
             "houdini",
+            "after_effects",
             "houdini_pyro_cycles",
             "vdb_cycles",
             "pycolmap",
@@ -369,12 +388,20 @@ def register_engines_cli(subparsers: Any) -> argparse.ArgumentParser:
     p_run.add_argument("--size", type=int, default=1024)
     p_run.add_argument("--uproject", default=None)
     p_run.add_argument("--render-offscreen", action="store_true")
+    p_run.add_argument("--aep", default=None, help="After Effects .aep project path (input for aerender or output for assemble_finishing)")
+    p_run.add_argument("--comp", default=None, help="After Effects composition name")
+    p_run.add_argument("--fps", type=float, default=24.0, help="Frame rate for After Effects finishing comp")
+    p_run.add_argument("--title", default=None, help="Optional kinetic title text for After Effects finishing")
+    p_run.add_argument("--hud", default=None, help="Optional cyberpunk/telemetry HUD text overlay for After Effects")
+    p_run.add_argument("--audio", default=None, help="Optional master audio WAV path to embed in After Effects comp")
+    p_run.add_argument("--start-frame", type=int, default=None, help="Optional aerender start frame (-s)")
+    p_run.add_argument("--end-frame", type=int, default=None, help="Optional aerender end frame (-e)")
     p_run.add_argument("--json", action="store_true")
     p_run.set_defaults(func=_cmd_run)
 
-    p_exec = sub.add_parser("exec", help="Execute a custom Agent-authored script inside Blender, Houdini, UE5, Godot, PyChrono, Genesis, Mitsuba, or MuJoCo")
-    p_exec.add_argument("engine", choices=("blender", "houdini", "unreal", "godot", "pychrono", "genesis", "mitsuba", "mujoco", "pymeshlab", "open3d", "build123d", "pycolmap"))
-    p_exec.add_argument("--script", required=True, help="Path to custom .py or .gd script")
+    p_exec = sub.add_parser("exec", help="Execute a custom Agent-authored script inside Blender, Houdini, UE5, After Effects (.jsx), Godot, PyChrono, Genesis, Mitsuba, or MuJoCo")
+    p_exec.add_argument("engine", choices=("blender", "houdini", "unreal", "after_effects", "godot", "pychrono", "genesis", "mitsuba", "mujoco", "pymeshlab", "open3d", "build123d", "pycolmap"))
+    p_exec.add_argument("--script", required=True, help="Path to custom .py, .jsx, or .gd script")
     p_exec.add_argument("--blend", default=None, help="Optional .blend file to open before running a Blender script")
     p_exec.add_argument("--silent-ecores", type=int, default=4, help="Efficiency-core thread pin for quiet queued Blender execution (default: 4)")
     p_exec.add_argument("--params", default=None, help="Optional JSON string passed to script via O3D_PARAMS")

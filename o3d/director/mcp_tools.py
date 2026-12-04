@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from o3d.cloud_shard import plan_vdb_hybrid_shards
 from o3d.director.build_cli import build_scene
-from o3d.director.render_cli import render_scene
+from o3d.director.render_cli import parse_frame_spec, render_scene
 from o3d.director.spec import compile_intent
 
 
@@ -99,6 +100,40 @@ def register_mcp_tools(server: Any) -> None:
                 output_format=output_format,
                 audio_path=audio_path.strip() or None,
                 out_dir=out_dir.strip() or None,
+            )
+        except Exception as exc:
+            return {"ok": False, "error": type(exc).__name__, "message": str(exc)}
+
+    @server.tool(
+        name="o3d_plan_vdb_shards",
+        description=(
+            "Plan external-cache-aware (OpenVDB / POP / Alembic) hybrid local + multi-cloud frame sharding: "
+            "pins the heaviest contiguous VDB window to Local GPU (zero upload) and slices remaining frames "
+            "across cloud workers within max_bundle_mb, reporting exact upload bandwidth savings."
+        ),
+    )
+    def o3d_plan_vdb_shards(
+        scene_path: str,
+        frames: str = "1-240",
+        cache_dirs_csv: str = "",
+        texture_dir: str = "",
+        cloud_worker_count: int = 4,
+        max_bundle_mb: float = 480.0,
+    ) -> dict[str, Any]:
+        try:
+            flist = parse_frame_spec(frames)
+            cdirs = [d.strip() for d in cache_dirs_csv.split(",") if d.strip()]
+            workers = [
+                {"id": f"cloud_w{i}", "platform": "cloud", "account": f"acc{i}", "gpu": "gpu_t4x2"}
+                for i in range(1, max(0, int(cloud_worker_count)) + 1)
+            ]
+            return plan_vdb_hybrid_shards(
+                scene_path,
+                flist,
+                cache_dirs=cdirs,
+                texture_dir=texture_dir.strip() or None,
+                cloud_workers=workers,
+                max_bundle_mb=float(max_bundle_mb),
             )
         except Exception as exc:
             return {"ok": False, "error": type(exc).__name__, "message": str(exc)}

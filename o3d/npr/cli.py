@@ -10,7 +10,7 @@ from o3d.npr.pipeline import build_npr_spec, render_npr_shot
 
 __all__ = ["register_cli"]
 
-_PRESET_CHOICES = ("spiderverse_mograph", "kuwahara_halftone")
+_PRESET_CHOICES = ("spiderverse_mograph", "kuwahara_halftone", "popreq_vrm_anime")
 
 
 def _cmd_build(args: argparse.Namespace) -> int:

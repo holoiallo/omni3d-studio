@@ -12,6 +12,7 @@ from o3d.engines.registry import probe_all_engines
 from o3d.engines.router import route_task
 from o3d.engines.runners import (
     exec_engine_script,
+    run_after_effects_job,
     run_brush_train,
     run_godot_validate,
     run_houdini_job,
@@ -30,7 +31,7 @@ from o3d.engines.runners import (
 def register_mcp_tools(server: Any) -> None:
     @server.tool(
         name="o3d_engines_status",
-        description="Inspect live availability, smoke status, paths, and capabilities of all registered 3D/physics/audio engines (Blender, Houdini, UE5, Godot, PyChrono, Genesis, MuJoCo, Hunyuan3D, Build123d, PyMeshLab, Open3D, pycolmap, Brush 3DGS, ThinkSound, Rhubarb, gltfpack, Mitsuba).",
+        description="Inspect live availability, smoke status, paths, and capabilities of all registered 3D/physics/audio/comp engines (Blender, Houdini, UE5, After Effects, Godot, PyChrono, Genesis, MuJoCo, Hunyuan3D, Build123d, PyMeshLab, Open3D, pycolmap, Brush 3DGS, ThinkSound, Rhubarb, gltfpack, Mitsuba).",
     )
     def o3d_engines_status() -> dict[str, Any]:
         engines = probe_all_engines()
@@ -131,6 +132,13 @@ def register_mcp_tools(server: Any) -> None:
         return run_houdini_job(op, params or {})
 
     @server.tool(
+        name="o3d_after_effects_job",
+        description="Run an optional headless Adobe After Effects bridge job (probe, assemble_finishing, build_and_render, aerender, run_script) for MoGraph, HUD/titles, and optical lens finishing (falls back to Blender Compositor when AE is not installed).",
+    )
+    def o3d_after_effects_job(op: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        return run_after_effects_job(op, params or {})
+
+    @server.tool(
         name="o3d_houdini_pyro_to_cycles",
         description="Cross-engine VFX handoff: simulate real Pyro fire/smoke OpenVDB in Houdini 22 and render watermark-free AgX Blackbody volume in Blender Cycles.",
     )
@@ -153,7 +161,7 @@ def register_mcp_tools(server: Any) -> None:
 
     @server.tool(
         name="o3d_exec_engine_script",
-        description="Execute any custom Agent-authored Python/GDScript inside Houdini (hython), UE5 (UnrealEditor-Cmd), Godot 4, Mitsuba 3, MuJoCo 4, PyMeshLab, Open3D, Build123d, or pycolmap with structured JSON receipt.",
+        description="Execute any custom Agent-authored Python/ExtendScript(.jsx)/GDScript inside Blender, Houdini (hython), UE5 (UnrealEditor-Cmd), After Effects, Godot 4, PyChrono, Genesis, Mitsuba 3, MuJoCo 4, PyMeshLab, Open3D, Build123d, or pycolmap with structured JSON receipt.",
     )
     def o3d_exec_engine_script(
         engine: str,
@@ -223,7 +231,7 @@ def register_mcp_tools(server: Any) -> None:
 
     @server.tool(
         name="o3d_run_expert_recipe",
-        description="Run a built-in expert script recipe (houdini_voronoi_rbd, houdini_terrain_heightfield, houdini_vellum_cloth, mitsuba_glass_caustics, ue5_lumen_pbr_showcase).",
+        description="Run a built-in expert script recipe (houdini_voronoi_rbd, houdini_terrain_heightfield, houdini_vellum_cloth, mitsuba_glass_caustics, ue5_lumen_pbr_showcase, ae_cinema_hud_finishing).",
     )
     def o3d_run_expert_recipe(
         recipe_id: str,

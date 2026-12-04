@@ -12,7 +12,7 @@ from pathlib import Path
 import tempfile
 from typing import Any
 
-from o3d.engines.runners import exec_engine_script, run_unreal_job
+from o3d.engines.runners import exec_engine_script, run_after_effects_job, run_unreal_job
 
 
 @dataclass(frozen=True, slots=True)
@@ -691,6 +691,46 @@ EXPERT_RECIPES: dict[str, ExpertRecipe] = {
             default_params={"input_path": "", "hero_scale": 1.0},
             script_body="",
         ),
+        ExpertRecipe(
+            id="ae_cinema_hud_finishing",
+            engine="after_effects",
+            title="After Effects 32-Bit Optical Glow, Title & Cyberpunk HUD Finishing",
+            domain="D5",
+            description="Assembles a 32-bit float .aep composition from rendered plates/EXRs + audio, adds optical glow/grain/title/HUD reticle layers, and optionally renders headlessly via aerender.",
+            default_params={
+                "input_path": "",
+                "audio_path": "",
+                "comp_name": "O3D_Main_Finishing",
+                "width": 1920,
+                "height": 1080,
+                "fps": 24,
+                "duration": 5.0,
+                "title": "OMNI3D STUDIO",
+                "subtitle": "32-BIT LINEAR FINISHING",
+                "hud_text": "O3D // 24FPS // 32BPC",
+                "glow_intensity": 0.65,
+                "grain": 0.015,
+                "out_aep": "ae_finishing.aep",
+                "out_path": "ae_finishing.mov",
+                "render": True,
+            },
+            script_body="",
+        ),
+        ExpertRecipe(
+            id="blender_popreq_vrm_npr",
+            engine="blender",
+            title="Blender 5.x Popreq/Hurray! VRM MToon 1.0 + Standard Halation Anime NPR",
+            domain="D5",
+            description="Loads open-source VRM-Addon (MToon 1.0 + Color-Trace outlines) and a CC0 VRM character inside Blender EEVEE under Standard view transform with cobalt-indigo shadows, golden rim, and Halation bloom.",
+            default_params={
+                "time_of_day": "afternoon",
+                "top_tint": [0.24, 0.32, 0.46],
+                "bottom_tint": [0.34, 0.31, 0.24],
+                "out_image": "preview_frame_0001.png",
+                "out_blend": "d5_popreq_anime.blend",
+            },
+            script_body="",
+        ),
     )
 }
 
@@ -720,6 +760,30 @@ def run_expert_recipe(
 
     if rec.id == "ue5_lumen_pbr_showcase":
         return run_unreal_job("build_lumen_stage", merged)
+    if rec.id == "ae_cinema_hud_finishing":
+        for k in ("out_aep", "out_path"):
+            if merged.get(k) and not Path(str(merged[k])).is_absolute():
+                merged[k] = str(dst / str(merged[k]))
+        op = "build_and_render" if merged.get("render", True) else "assemble_finishing"
+        res = run_after_effects_job(op, merged)
+        res["recipe_id"] = rec.id
+        return res
+    if rec.id == "blender_popreq_vrm_npr":
+        from o3d.core.blender_runner import run_blender_job
+
+        bridge_py = Path(__file__).resolve().parents[2] / "bridges" / "blender" / "npr_popreq_anime.py"
+        if merged.get("out_blend") and not Path(str(merged["out_blend"])).is_absolute():
+            merged["scene_out"] = str(dst / str(merged["out_blend"]))
+        res = run_blender_job(
+            bridge_py,
+            op="npr_popreq_anime",
+            params=merged,
+            output_dir=dst,
+            label="recipe:blender_popreq_vrm_npr",
+        )
+        res["recipe_id"] = rec.id
+        res["engine"] = "blender"
+        return res
 
     with tempfile.TemporaryDirectory(prefix=f"o3d_recipe_{rec.id}_") as td:
         ext = ".py"

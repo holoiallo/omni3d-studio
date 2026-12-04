@@ -33,8 +33,10 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
-def bridge_script_path() -> Path:
+def bridge_script_path(preset: str = "spiderverse_mograph") -> Path:
     """Resolve the Blender bridge script for the MoGraph/NPR pipeline."""
+    if (preset or "").strip().lower() == "popreq_vrm_anime":
+        return _repo_root() / "bridges" / "blender" / "npr_popreq_anime.py"
     return _repo_root() / "bridges" / "blender" / "npr_mograph.py"
 
 
@@ -127,7 +129,7 @@ def render_npr_shot(
     )
     out = Path(built["out_dir"])
 
-    bridge = bridge_script_path()
+    bridge = bridge_script_path(preset)
     if not bridge.is_file():
         return {
             "ok": False,

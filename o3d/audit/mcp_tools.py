@@ -11,10 +11,11 @@ from o3d.audit.checks import (
     audit_dynamics_telemetry,
     audit_multilayer_exr,
     audit_pipeline_integrity,
+    audit_sequence_exposure,
     audit_sim_cache_integrity,
     audit_temporal_stability,
 )
-from o3d.audit.cli import audit_scene
+from o3d.audit.cli import audit_scene, audit_timeline_los
 from o3d.audit.contact_sheet import build_reference_comparison_sheet
 
 
@@ -195,6 +196,52 @@ def register_mcp_tools(server: Any) -> None:
                 dynamics_path,
                 surface=surface.strip() or None,
                 audio_cue_sheet=audio_cue_sheet.strip() or None,
+            )
+        except Exception as exc:
+            return {"ok": False, "passed": False, "error": type(exc).__name__, "message": str(exc)}
+
+    @server.tool(
+        name="o3d_audit_timeline_los",
+        description=(
+            "Run fast pure-CPU full-timeline solid-mesh BVH raycast LOS & viewport framing pre-flight across all frames "
+            "of a .blend scene (auto-filters rain/mist/volume/glass meshes, catches solid terrain occlusion & out-of-frame drift)."
+        ),
+    )
+    def o3d_audit_timeline_los(
+        scene_path: str,
+        hero_name: str = "",
+        frame_step: int = 1,
+        plate_out: str = "",
+        out_json: str = "",
+    ) -> dict[str, Any]:
+        try:
+            return audit_timeline_los(
+                scene_path,
+                hero_name=hero_name.strip() or None,
+                frame_step=max(1, int(frame_step)),
+                plate_out=plate_out.strip() or None,
+                out_json=out_json.strip() or None,
+            )
+        except Exception as exc:
+            return {"ok": False, "passed": False, "error": type(exc).__name__, "message": str(exc)}
+
+    @server.tool(
+        name="o3d_audit_sequence_exposure",
+        description=(
+            "Zero-token per-frame exposure histogram pre-flight across rendered PNG frames: detects crushed pitch-black "
+            "frames, clipped highlight blowouts, and abrupt luma flicker jumps."
+        ),
+    )
+    def o3d_audit_sequence_exposure(
+        frames_dir: str,
+        max_black_ratio: float = 0.80,
+        max_white_ratio: float = 0.04,
+    ) -> dict[str, Any]:
+        try:
+            return audit_sequence_exposure(
+                frames_dir,
+                max_black_ratio=float(max_black_ratio),
+                max_white_ratio=float(max_white_ratio),
             )
         except Exception as exc:
             return {"ok": False, "passed": False, "error": type(exc).__name__, "message": str(exc)}

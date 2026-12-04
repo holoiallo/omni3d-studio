@@ -16,9 +16,11 @@ from o3d.audit.checks import (
     audit_dynamics_telemetry,
     audit_multilayer_exr,
     audit_pipeline_integrity,
+    audit_sequence_exposure,
     audit_sim_cache_integrity,
     audit_temporal_stability,
     evaluate_audit_report,
+    render_los_telemetry_plate,
 )
 from o3d.audit.contact_sheet import build_contact_sheet, build_reference_comparison_sheet
 from o3d.config import get_config
@@ -172,6 +174,58 @@ def audit_scene(
     return final_payload
 
 
+def audit_timeline_los(
+    scene_path: str | Path,
+    *,
+    hero_name: str | None = None,
+    frames: list[int] | None = None,
+    frame_start: int | None = None,
+    frame_end: int | None = None,
+    frame_step: int = 1,
+    ignore_patterns: list[str] | None = None,
+    max_major_occluded: int = 0,
+    max_out_of_frame: int = 0,
+    plate_out: str | Path | None = None,
+    out_json: str | Path | None = None,
+    blender_exe: str | Path | None = None,
+    timeout: float = 300.0,
+) -> dict[str, Any]:
+    """Run full-timeline solid-mesh BVH raycast LOS & viewport framing audit (pure CPU, 0% GPU)."""
+    src_blend = Path(scene_path).expanduser().resolve()
+    if not src_blend.is_file():
+        raise FileNotFoundError(f"Scene .blend file not found: {src_blend}")
+
+    cfg = get_config(probe_blender=False)
+    bridge = cfg.repo_root / "bridges" / "blender" / "audit_timeline_los.py"
+    params: dict[str, Any] = {
+        "hero_name": hero_name,
+        "frames": frames,
+        "frame_start": frame_start,
+        "frame_end": frame_end,
+        "frame_step": max(1, int(frame_step)),
+        "ignore_patterns": list(ignore_patterns or []),
+        "max_major_occluded": int(max_major_occluded),
+        "max_out_of_frame": int(max_out_of_frame),
+    }
+    res = run_blender_job(
+        bridge,
+        "audit_timeline_los",
+        params=params,
+        scene_path=src_blend,
+        output_dir=src_blend.parent / "_o3d_los_audit_job",
+        blender_exe=blender_exe,
+        timeout=timeout,
+        label="blender:audit_timeline_los",
+    )
+    res["scene_blend"] = str(src_blend)
+    if plate_out:
+        res["telemetry_plate"] = render_los_telemetry_plate(res, plate_out)
+    if out_json:
+        jp = _atomic_write_json(Path(out_json).expanduser().resolve(), res)
+        res["receipt_path"] = str(jp)
+    return res
+
+
 def _cmd_audit(args: argparse.Namespace) -> int:
     # Standalone Gate-V Reference Comparison mode (no Blender launch needed)
     if getattr(args, "compare_ref", None) and getattr(args, "render_img", None):
@@ -190,7 +244,45 @@ def _cmd_audit(args: argparse.Namespace) -> int:
             print(f"[o3d audit compare] {res['out_path']}  deltas={res['deltas']}")
         return 0
 
-    # Standalone VFX Cache / SSOT / Audio / Temporal / EXR Integrity mode (zero-token pure Python)
+    # Standalone Timeline Raycast LOS Pre-Flight mode (pure CPU BVH across all frames)
+    if getattr(args, "los", False):
+        if not args.scene_blend:
+            print("Error: --los requires a scene_blend .blend file.", file=sys.stderr)
+            return 2
+        try:
+            from o3d.director.render_cli import parse_frame_spec
+
+            los_frames = parse_frame_spec(args.los_frames) if getattr(args, "los_frames", None) else None
+            ignore_pats = [x.strip() for x in (getattr(args, "los_ignore", None) or "").split(",") if x.strip()]
+            res = audit_timeline_los(
+                args.scene_blend,
+                hero_name=getattr(args, "hero", None),
+                frames=los_frames,
+                frame_step=int(getattr(args, "los_step", 1) or 1),
+                ignore_patterns=ignore_pats,
+                plate_out=getattr(args, "los_plate", None),
+                out_json=getattr(args, "out_json", None),
+                blender_exe=args.blender,
+                timeout=args.timeout,
+            )
+        except Exception as exc:
+            if args.json:
+                print(json.dumps({"ok": False, "passed": False, "error": type(exc).__name__, "message": str(exc)}, indent=2))
+            else:
+                print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            m = res.get("metrics") or {}
+            print(
+                f"[o3d audit --los] {'PASSED' if res.get('passed') else 'FAILED'} — "
+                f"frames={m.get('total_frames')} major_occ={m.get('major_occluded_frames')} "
+                f"out_of_frame={m.get('out_of_frame_frames')} ({m.get('elapsed_s')}s)"
+            )
+        return 0 if res.get("passed") else 1
+
+    # Standalone VFX Cache / SSOT / Audio / Temporal / EXR / Exposure Integrity mode (zero-token pure Python)
     if not args.scene_blend and (
         getattr(args, "sim_cache_dir", None)
         or getattr(args, "texture_dir", None)
@@ -204,6 +296,7 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         or getattr(args, "temporal", None)
         or getattr(args, "exr", None)
         or getattr(args, "dynamics", None)
+        or getattr(args, "exposure_dir", None)
     ):
         report: dict[str, Any] = {"ok": True}
         if args.aov_dir:
@@ -257,6 +350,12 @@ def _cmd_audit(args: argparse.Namespace) -> int:
                 surface=getattr(args, "surface", None),
                 mu_max=getattr(args, "mu_max", None),
                 audio_cue_sheet=getattr(args, "cue_sheet", None),
+            )
+        if getattr(args, "exposure_dir", None):
+            report["sequence_exposure"] = audit_sequence_exposure(
+                args.exposure_dir,
+                max_black_ratio=float(getattr(args, "max_black_ratio", 0.80)),
+                max_white_ratio=float(getattr(args, "max_white_ratio", 0.04)),
             )
         checks = [v for v in report.values() if isinstance(v, dict) and "passed" in v]
         report["passed"] = all(bool(c["passed"]) for c in checks) if checks else True
@@ -373,6 +472,15 @@ def register_cli(subparsers: Any) -> Any:
     parser.add_argument("--surface", default=None, help="Physical surface class for --dynamics (wet_asphalt|dry_asphalt|hydroplane_water|gravel_dirt|snow_ice)")
     parser.add_argument("--mu-max", type=float, default=None, help="Optional explicit friction coefficient upper bound override for --dynamics")
     parser.add_argument("--cue-sheet", default=None, help="Optional audio_cue_sheet.json for cross-modal surface/audio validation with --dynamics")
+    parser.add_argument("--los", action="store_true", help="Run full-timeline solid-mesh BVH raycast LOS & viewport framing pre-flight on scene_blend")
+    parser.add_argument("--hero", default=None, help="Hero object/collection name or substring for --los (auto-detected if omitted)")
+    parser.add_argument("--los-frames", default=None, help="Optional explicit frame spec for --los (e.g. '1-576', '1-240:2')")
+    parser.add_argument("--los-step", type=int, default=1, help="Frame stride for --los when --los-frames is omitted (default: 1)")
+    parser.add_argument("--los-ignore", default=None, help="Comma-separated extra mesh name substrings to ignore as non-solid occluders")
+    parser.add_argument("--los-plate", default=None, help="Optional PNG path to render 3-panel Timeline LOS & Framing telemetry plate")
+    parser.add_argument("--exposure-dir", default=None, help="Directory of rendered PNG frames for crushed-black / highlight blowout / luma jump pre-flight")
+    parser.add_argument("--max-black-ratio", type=float, default=0.80, help="Max allowed pitch-black pixel ratio for --exposure-dir (default: 0.80)")
+    parser.add_argument("--max-white-ratio", type=float, default=0.04, help="Max allowed clipped-white pixel ratio for --exposure-dir (default: 0.04)")
     parser.add_argument("--blender", default=None, help="Explicit Blender executable path override")
     parser.add_argument("--timeout", type=float, default=600.0, help="Blender audit timeout in seconds (default: 600)")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")

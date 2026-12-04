@@ -391,6 +391,31 @@ ENGINE_CATALOG: dict[str, EngineCapability] = {
             install_hint="Sign in at https://www.sidefx.com/products/houdini-apprentice/ -> download SideFX Launcher -> install Houdini Apprentice",
         ),
         EngineCapability(
+            id="after_effects",
+            name="Adobe After Effects (aerender / ExtendScript)",
+            category="comp",
+            license="Commercial (Adobe Creative Cloud, Optional)",
+            domains=("D5", "D1", "D4"),
+            capabilities=(
+                "mograph_hud_titles",
+                "ae_compositing_finishing",
+                "optical_lens_fx",
+                "aep_aerender_batch",
+            ),
+            strengths=(
+                "Commercial-grade 2D/2.5D motion graphics, cyberpunk HUD/UI overlays, broadcast titles, and optical lens flare/glow finishing",
+                "Deterministic headless CLI batch rendering via aerender and programmable 32-bit project assembly via ExtendScript (.jsx)",
+            ),
+            weaknesses=(
+                "Requires commercial Adobe CC license on Windows/macOS; layer-based compositing is heavier on 32-bit multi-layer EXR than Blender Compositor (auto-falls back to Blender Compositor when absent)",
+            ),
+            headless=True,
+            vram_min_gb=4.0,
+            is_open_source=False,
+            requires_external_account=True,
+            install_hint="Install Adobe After Effects via Creative Cloud or set O3D_AERENDER_PATH / O3D_AE_PATH (optional; falls back to Blender Compositor)",
+        ),
+        EngineCapability(
             id="blender",
             name="Blender (Cycles / EEVEE / Grease Pencil)",
             category="dcc",
@@ -675,6 +700,146 @@ def discover_houdini(user_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         "launcher_path": str(launcher_found) if launcher_found else None,
         "download_portal": "https://www.sidefx.com/products/houdini-apprentice/",
         "status": "ready" if hython_exe else ("launcher_installed_awaiting_engine" if launcher_found else "not_installed"),
+    }
+
+
+def discover_after_effects(user_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Discover Adobe After Effects (`aerender` CLI and `AfterFX` ExtendScript host) without hardcoding drives."""
+    ucfg = user_cfg if user_cfg is not None else load_user_config()
+    aerender_cands: list[Path] = []
+    afterfx_cands: list[Path] = []
+
+    def _add_ae_root_or_exe(raw_path: str | Path) -> None:
+        raw = str(raw_path or "").strip().strip('"')
+        if not raw:
+            return
+        p = Path(raw).expanduser()
+        aer_name = "aerender.exe" if sys.platform == "win32" else "aerender"
+        fx_name = "AfterFX.exe" if sys.platform == "win32" else "After Effects"
+        if p.is_file():
+            low = p.name.lower()
+            if "aerender" in low:
+                aerender_cands.append(p)
+                afterfx_cands.append(p.with_name(fx_name))
+            else:
+                afterfx_cands.append(p)
+                aerender_cands.append(p.with_name(aer_name))
+            return
+        if sys.platform == "win32":
+            for base in (p, p / "Support Files"):
+                aerender_cands.append(base / aer_name)
+                afterfx_cands.append(base / fx_name)
+        else:
+            aerender_cands.append(p / aer_name)
+            for app_dir in sorted(p.glob("Adobe After Effects*.app"), reverse=True):
+                afterfx_cands.append(app_dir / "Contents" / "MacOS" / fx_name)
+            afterfx_cands.append(p / "Contents" / "MacOS" / fx_name)
+
+    for env_key in ("O3D_AERENDER_PATH", "O3D_AE_PATH", "AFTER_EFFECTS_ROOT"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            _add_ae_root_or_exe(val)
+
+    for cfg_key in ("ae_aerender", "after_effects_exe", "after_effects_dir"):
+        val = str(ucfg.get(cfg_key) or "").strip()
+        if val:
+            _add_ae_root_or_exe(val)
+
+    for bin_name in (("aerender.exe", "aerender") if sys.platform == "win32" else ("aerender",)):
+        hit = shutil.which(bin_name)
+        if hit:
+            _add_ae_root_or_exe(hit)
+    for bin_name in (("AfterFX.exe", "AfterFX") if sys.platform == "win32" else ("AfterFX",)):
+        hit = shutil.which(bin_name)
+        if hit:
+            _add_ae_root_or_exe(hit)
+
+    if sys.platform == "win32":
+        # 1. Windows Registry (Adobe After Effects version keys + App Paths + Uninstall)
+        try:
+            import winreg
+
+            for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                try:
+                    with winreg.OpenKey(hive, r"SOFTWARE\Adobe\After Effects") as ae_key:
+                        sub_names = [winreg.EnumKey(ae_key, idx) for idx in range(winreg.QueryInfoKey(ae_key)[0])]
+                        for sname in sorted(sub_names, reverse=True):
+                            try:
+                                with winreg.OpenKey(ae_key, sname) as ver_key:
+                                    for vname in ("InstallPath", "InstallDir", "Path"):
+                                        try:
+                                            ip = str(winreg.QueryValueEx(ver_key, vname)[0]).strip()
+                                            if ip:
+                                                _add_ae_root_or_exe(ip)
+                                        except OSError:
+                                            pass
+                            except OSError:
+                                continue
+                except OSError:
+                    pass
+
+                try:
+                    with winreg.OpenKey(
+                        hive, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\AfterFX.exe"
+                    ) as app_key:
+                        for vname in ("", "Path"):
+                            try:
+                                ip = str(winreg.QueryValueEx(app_key, vname)[0]).strip()
+                                if ip:
+                                    _add_ae_root_or_exe(ip)
+                            except OSError:
+                                pass
+                except OSError:
+                    pass
+        except ImportError:
+            pass
+
+        # 2. Scan standard Adobe directories across fixed drives (newest year first)
+        for drv in _fixed_drives():
+            for adobe_base in (
+                drv / "Program Files" / "Adobe",
+                drv / "Adobe",
+                drv / "Program Files (x86)" / "Adobe",
+            ):
+                if not adobe_base.is_dir():
+                    continue
+                for ae_dir in sorted(adobe_base.glob("*After Effects*"), reverse=True):
+                    _add_ae_root_or_exe(ae_dir)
+    elif sys.platform == "darwin":
+        apps_dir = Path("/Applications")
+        if apps_dir.is_dir():
+            for ae_dir in sorted(apps_dir.glob("Adobe After Effects*"), reverse=True):
+                _add_ae_root_or_exe(ae_dir)
+
+    aerender_exe = next((c for c in aerender_cands if c.is_file()), None)
+    afterfx_exe = next((c for c in afterfx_cands if c.is_file()), None)
+    if aerender_exe and not afterfx_exe:
+        sib = aerender_exe.with_name("AfterFX.exe" if sys.platform == "win32" else "After Effects")
+        if sib.is_file():
+            afterfx_exe = sib
+    if afterfx_exe and not aerender_exe:
+        sib = afterfx_exe.with_name("aerender.exe" if sys.platform == "win32" else "aerender")
+        if sib.is_file():
+            aerender_exe = sib
+
+    primary_exe = aerender_exe or afterfx_exe
+    version = None
+    if primary_exe:
+        for part in primary_exe.parts:
+            low = part.lower()
+            if "after effects" in low:
+                tail = part[low.find("after effects") + len("after effects") :].strip(" -_")
+                if tail:
+                    version = tail
+                    break
+
+    return {
+        "found": primary_exe is not None,
+        "path": str(primary_exe) if primary_exe else None,
+        "aerender_path": str(aerender_exe) if aerender_exe else None,
+        "afterfx_path": str(afterfx_exe) if afterfx_exe else None,
+        "version": version,
+        "status": "ready" if primary_exe else "not_installed",
     }
 
 
@@ -1073,6 +1238,27 @@ def _smoke_probe_single_engine(
             rc = 0 if ok else 1
             detail = f"unreal binary verified ({info.get('version') or 'UE5'}, fast non-boot probe)" if ok else f"unreal binary invalid: {ue_p}"
 
+        elif eid == "after_effects":
+            # Probe lightweight `aerender -help` CLI (never triggers GUI splash) or verify AfterFX binary layout.
+            aer_path = str(info.get("aerender_path") or "")
+            fx_path = str(info.get("afterfx_path") or info.get("path") or "")
+            if aer_path and Path(aer_path).is_file():
+                proc = _run_smoke_subprocess([aer_path, "-help"], timeout_sec=min(timeout_sec, 15.0))
+                rc = proc.returncode
+                combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).lower()
+                ok = any(tok in combined for tok in ("aerender", "-project", "-comp", "usage"))
+                first_line = next((ln.strip() for ln in ((proc.stdout or "") + "\n" + (proc.stderr or "")).splitlines() if ln.strip()), "")
+                detail = (
+                    f"aerender cli ok ({info.get('version') or 'AE'}): {first_line[:140]}"
+                    if ok
+                    else f"aerender -help failed (rc={rc}): {combined.strip()[-180:]}"
+                )
+            else:
+                fx_p = Path(fx_path)
+                ok = fx_p.is_file() and fx_p.stat().st_size > 100_000
+                rc = 0 if ok else 1
+                detail = f"AfterFX binary verified ({info.get('version') or 'AE'}, no aerender CLI)" if ok else f"After Effects binary invalid: {fx_p}"
+
         elif eid == "genesis":
             gen_py = str(info.get("python") or info.get("path") or sys.executable)
             proc = _run_smoke_subprocess(
@@ -1266,6 +1452,7 @@ def probe_all_engines(
     bl_exe = discover_blender(user_cfg=ucfg)
     ue_info = discover_unreal(ucfg)
     hou_info = discover_houdini(ucfg)
+    ae_info = discover_after_effects(ucfg)
     ai3d_info = discover_ai3d_python(cfg, ucfg)
     genesis_info = discover_genesis_python(cfg, ucfg)
     chrono_info = discover_pychrono_python(cfg, ucfg)
@@ -1295,6 +1482,7 @@ def probe_all_engines(
         "blender": {"installed": bl_exe is not None, "path": str(bl_exe) if bl_exe else None, "status": "ready" if bl_exe else "not_installed"},
         "unreal": {"installed": ue_info["found"], **ue_info},
         "houdini": {"installed": hou_info["found"], **hou_info},
+        "after_effects": {"installed": ae_info["found"], **ae_info},
         "godot": {"installed": godot_exe is not None, "path": str(godot_exe) if godot_exe else None, "status": "ready" if godot_exe else "not_installed"},
         "brush": {"installed": brush_exe is not None, "path": str(brush_exe) if brush_exe else None, "status": "ready" if brush_exe else "not_installed"},
         "rhubarb": {"installed": rhubarb_exe is not None, "path": str(rhubarb_exe) if rhubarb_exe else None, "status": "ready" if rhubarb_exe else "not_installed"},

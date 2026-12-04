@@ -74,6 +74,31 @@ NPR_PRESETS: dict[str, dict[str, Any]] = {
         },
         "grain": {"amount": 0.2, "size": 2.4},
     },
+    "popreq_vrm_anime": {
+        "label": "Popreq / Hurray! Japanese Theatrical Anime NPR (VRM MToon 1.0 + Halation)",
+        "engine": "BLENDER_EEVEE",
+        "view_transform": "Standard",
+        "look": "None",
+        "shading": {
+            "model": "vrm_mtoon1_popreq",
+            "bands": 3,
+            "shadow_terminator_offset": -0.06,
+            "rim_strength": 0.85,
+            "rim_color": [1.0, 0.82, 0.44],
+            "outline": {"method": "mtoon_color_trace", "thickness": 0.00075},
+            "comic_dots": {"enabled": False, "cell_size_px": 0, "angle_deg": 0.0},
+            "stroke_hatching": {"enabled": False, "density": 0.0},
+            "chromatic_aberration": 0.0022,
+            "posterization_steps": 3,
+        },
+        "palette": {
+            "hero": "#3D5275",
+            "secondary": "#FAD089",
+            "ink": "#241E2E",
+            "paper": "#FFF7E8",
+        },
+        "grain": {"amount": 0.04, "size": 1.2},
+    },
 }
 
 

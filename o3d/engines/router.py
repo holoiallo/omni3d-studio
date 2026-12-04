@@ -105,6 +105,14 @@ _CAPABILITY_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "grease_pencil_npr",
         ("grease pencil", "npr", "cel-shaded", "toon", "anime", "赛璐璐", "三渲二", "卡通渲染", "蜡笔"),
     ),
+    (
+        "mograph_hud_titles",
+        ("after effects", "aerender", "extendscript", "aep", "hud overlay", "cyberpunk hud", "kinetic typography", "title card", "motion graphics packaging", "optical flares", "deep glow", "broadcast title", "片头字幕", "动效包装", "镜头光晕", "赛博hud", "ae合成", "ae精修", "后期包装"),
+    ),
+    (
+        "ae_compositing_finishing",
+        ("ae finishing", "after effects comp", "ae调色", "ae后期", "ae特效"),
+    ),
 )
 
 # Domain-default preferred primary engines (lean, verified stack — zero dead/superseded tools).
@@ -120,11 +128,11 @@ _DOMAIN_PREFERRED_ORDER: dict[str, tuple[str, ...]] = {
 
 # Domain-default supporting tools paired alongside the primary engine.
 _DOMAIN_SUPPORT_MAP: dict[str, tuple[str, ...]] = {
-    "D1": ("pbr_extractor", "thinksound", "mitsuba"),
+    "D1": ("pbr_extractor", "thinksound", "mitsuba", "after_effects"),
     "D2": ("pymeshlab", "pbr_extractor", "gltfpack", "godot", "blender"),
     "D3": ("hunyuan3d", "rhubarb", "pymeshlab", "thinksound"),
-    "D4": ("pychrono", "genesis", "mujoco", "pymeshlab", "thinksound", "blender"),
-    "D5": ("godot", "mitsuba", "thinksound"),
+    "D4": ("pychrono", "genesis", "mujoco", "pymeshlab", "thinksound", "blender", "after_effects"),
+    "D5": ("after_effects", "godot", "mitsuba", "thinksound"),
     "D6": ("mujoco", "pychrono", "pymeshlab", "open3d"),
     "D7": ("pycolmap", "brush", "open3d", "gltfpack", "pymeshlab", "godot"),
 }
@@ -358,6 +366,7 @@ def _build_engine_division_table(
             "godot": ["work/godot_validation.json"],
             "mitsuba": ["deliverables/render_mitsuba.png"],
             "unreal": ["deliverables/ue5_mrq/"],
+            "after_effects": ["work/ae/finishing.aep", "deliverables/*_ae_finish.mov"],
             "blender": ["work/scene.blend", "deliverables/qa_plates/wireframe.png", "deliverables/qa_plates/uv_checker.png"],
         }
         return mapping.get(eid, [f"work/{eid}_artifacts/"])
@@ -642,8 +651,17 @@ def route_task(
                 for tok in ("brush 3dgs", "brush splat", "brush trainer", "brush viewer")
             ) or (_matches_cue(low_prompt, "brush") and any(_matches_cue(low_prompt, g) for g in ("3dgs", "splat", "gaussian", "ply", "colmap")))
         else:
-            explicit_mention = _matches_cue(low_prompt, eid) or (
-                eid == "unreal" and (_matches_cue(low_prompt, "ue5") or "虚幻" in low_prompt)
+            explicit_mention = (
+                _matches_cue(low_prompt, eid)
+                or (eid == "unreal" and (_matches_cue(low_prompt, "ue5") or "虚幻" in low_prompt))
+                or (
+                    eid == "after_effects"
+                    and (
+                        _matches_cue(low_prompt, "after effects")
+                        or _matches_cue(low_prompt, "aerender")
+                        or _matches_cue(low_prompt, "ae")
+                    )
+                )
             )
 
         if not cap_hits and not domain_match and not explicit_mention:
@@ -662,7 +680,10 @@ def route_task(
         if cap_obj.headless:
             score += 5.0
         # Anti-default-Blender nudge when a specialized non-Blender tool matched a core capability
-        if eid == "blender" and any(c not in ("generalist_dcc_render", "character_lipsync_rig", "grease_pencil_npr") for c in req_caps):
+        if eid == "blender" and any(
+            c not in ("generalist_dcc_render", "character_lipsync_rig", "grease_pencil_npr", "mograph_hud_titles", "ae_compositing_finishing", "compositor_exr")
+            for c in req_caps
+        ):
             score -= 10.0
 
         entry = {

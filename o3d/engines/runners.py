@@ -15,6 +15,7 @@ from typing import Any
 
 from o3d.config import get_config
 from o3d.engines.registry import (
+    discover_after_effects,
     discover_ai3d_python,
     discover_houdini,
     discover_unreal,
@@ -848,6 +849,162 @@ def run_houdini_job(op: str, params: dict[str, Any]) -> dict[str, Any]:
         raise EngineRunError(f"Houdini job failed (rc={proc.returncode}): {(proc.stderr or proc.stdout)[-800:]}")
 
 
+def run_after_effects_render(
+    project_aep: str | Path,
+    out_path: str | Path,
+    *,
+    comp_name: str | None = None,
+    start_frame: int | None = None,
+    end_frame: int | None = None,
+    rs_template: str | None = None,
+    om_template: str | None = None,
+    sound: bool = True,
+    timeout: float = 1800.0,
+) -> dict[str, Any]:
+    """Render an Adobe After Effects `.aep` composition headlessly via `aerender`."""
+    ae = discover_after_effects()
+    aer_exe = ae.get("aerender_path")
+    if not ae.get("found") or not aer_exe:
+        raise EngineRunError(
+            "Adobe After Effects `aerender` executable not found. "
+            "Install After Effects or set O3D_AERENDER_PATH / O3D_AE_PATH "
+            "(or fall back to headless Blender Compositor `o3d comp`)."
+        )
+    aep_p = Path(project_aep).expanduser().resolve()
+    if not aep_p.is_file():
+        raise EngineRunError(f"After Effects project file not found: {aep_p}")
+    dst_p = Path(out_path).expanduser().resolve()
+    dst_p.parent.mkdir(parents=True, exist_ok=True)
+
+    cmd = [str(aer_exe), "-project", str(aep_p)]
+    if comp_name:
+        cmd.extend(["-comp", str(comp_name)])
+    if start_frame is not None:
+        cmd.extend(["-s", str(int(start_frame))])
+    if end_frame is not None:
+        cmd.extend(["-e", str(int(end_frame))])
+    if rs_template:
+        cmd.extend(["-RStemplate", str(rs_template)])
+    if om_template:
+        cmd.extend(["-OMtemplate", str(om_template)])
+    cmd.extend(["-sound", "ON" if sound else "OFF", "-output", str(dst_p)])
+
+    cfg = get_config(probe_blender=False)
+    with queue_acquire("blender", queue_dir=cfg.queue_dir, label=f"after_effects_render:{aep_p.stem}"):
+        proc = _run_subprocess(cmd, timeout=float(timeout))
+    if proc.returncode != 0:
+        raise EngineRunError(
+            f"aerender failed (rc={proc.returncode}): {(proc.stderr or proc.stdout)[-800:]}"
+        )
+    return {
+        "ok": True,
+        "engine": "after_effects",
+        "op": "aerender",
+        "aerender_path": str(aer_exe),
+        "project_aep": str(aep_p),
+        "comp_name": comp_name,
+        "out_path": str(dst_p),
+        "out_exists": dst_p.is_file(),
+        "returncode": proc.returncode,
+        "stdout_tail": (proc.stdout or "")[-1000:],
+        "stderr_tail": (proc.stderr or "")[-600:],
+    }
+
+
+def run_after_effects_job(
+    op: str,
+    params: dict[str, Any] | None = None,
+    *,
+    timeout: float = 900.0,
+) -> dict[str, Any]:
+    """Execute a headless Adobe After Effects bridge job (`probe`, `assemble_finishing`, `build_and_render`, `aerender`, `run_script`)."""
+    norm_op = str(op or "probe").strip().lower()
+    job_params = dict(params or {})
+
+    if norm_op in ("aerender", "render_aep", "render_comp"):
+        aep = job_params.get("aep_path") or job_params.get("project_aep") or job_params.get("input_path")
+        out_p = job_params.get("out_path") or job_params.get("out_video")
+        if not aep or not out_p:
+            raise EngineRunError("`aerender` requires `aep_path` (or `input_path`) and `out_path`.")
+        return run_after_effects_render(
+            aep,
+            out_p,
+            comp_name=job_params.get("comp_name"),
+            start_frame=job_params.get("start_frame"),
+            end_frame=job_params.get("end_frame"),
+            rs_template=job_params.get("rs_template"),
+            om_template=job_params.get("om_template"),
+            sound=bool(job_params.get("sound", True)),
+            timeout=timeout,
+        )
+
+    ae = discover_after_effects()
+    fx_exe = ae.get("afterfx_path")
+    if not ae.get("found") or not fx_exe:
+        raise EngineRunError(
+            "Adobe After Effects (`AfterFX`) executable not found. "
+            "Install Adobe After Effects or set O3D_AE_PATH / O3D_AERENDER_PATH "
+            "(optional engine; falls back to Blender Compositor when absent)."
+        )
+
+    bridge_jsx = _repo_root() / "bridges" / "after_effects" / "ae_finishing_bridge.jsx"
+    if not bridge_jsx.is_file():
+        raise EngineRunError(f"After Effects ExtendScript bridge missing: {bridge_jsx}")
+
+    with tempfile.TemporaryDirectory(prefix="o3d_ae_") as td:
+        job_path = Path(td) / "job.json"
+        receipt_path = Path(td) / "receipt.json"
+        if norm_op in ("assemble_finishing", "build_and_render") and not (
+            job_params.get("out_aep") or job_params.get("aep_path")
+        ):
+            out_ref = Path(str(job_params.get("out_path") or Path(td) / "finishing.mov")).expanduser().resolve()
+            job_params["out_aep"] = str(out_ref.with_suffix(".aep"))
+
+        job_path.write_text(
+            json.dumps({"op": norm_op, "params": job_params, "receipt_path": str(receipt_path)}, indent=2),
+            encoding="utf-8",
+        )
+        cmd = [str(fx_exe), "-noui", "-r", str(bridge_jsx)]
+        cfg = get_config(probe_blender=False)
+        with queue_acquire("blender", queue_dir=cfg.queue_dir, label=f"after_effects_{norm_op}"):
+            proc = _run_subprocess(
+                cmd,
+                env={
+                    "O3D_AE_JOB_JSON": str(job_path),
+                    "O3D_RECEIPT_JSON": str(receipt_path),
+                },
+                timeout=float(timeout),
+            )
+        if not receipt_path.is_file():
+            raise EngineRunError(
+                f"After Effects job '{norm_op}' failed to write receipt (rc={proc.returncode}): "
+                f"{(proc.stderr or proc.stdout)[-800:]}"
+            )
+        data = json.loads(receipt_path.read_text(encoding="utf-8"))
+        if not data.get("ok"):
+            raise EngineRunError(f"After Effects bridge error ({norm_op}): {data.get('error')}")
+
+        if norm_op == "build_and_render":
+            aep_built = data.get("aep_path") or job_params.get("out_aep")
+            out_render = job_params.get("out_path") or job_params.get("out_video")
+            if not aep_built or not out_render:
+                raise EngineRunError("`build_and_render` requires `out_path` for aerender output.")
+            ren = run_after_effects_render(
+                aep_built,
+                out_render,
+                comp_name=data.get("comp_name") or job_params.get("comp_name"),
+                start_frame=job_params.get("start_frame"),
+                end_frame=job_params.get("end_frame"),
+                rs_template=job_params.get("rs_template"),
+                om_template=job_params.get("om_template"),
+                sound=bool(job_params.get("sound", True)),
+                timeout=timeout,
+            )
+            data["render"] = ren
+            data["out_path"] = ren["out_path"]
+        return data
+
+
 def run_vdb_cycles_render(
     vdb_path: str | Path,
     out_image: str | Path,
@@ -988,6 +1145,8 @@ def exec_engine_script(
             }
     if eng == "houdini":
         return run_houdini_job("run_script", {"script_path": str(sp), "script_params": script_params})
+    if eng in ("after_effects", "ae"):
+        return run_after_effects_job("run_script", {"script_path": str(sp), "script_params": script_params})
     if eng == "unreal":
         return run_unreal_job(
             "run_script",
@@ -1072,5 +1231,5 @@ def exec_engine_script(
                 "stderr_tail": (proc.stderr or "")[-1000:],
             }
     raise EngineRunError(
-        f"Unsupported exec engine '{engine}'. Expected: blender | houdini | unreal | godot | pychrono | genesis | mitsuba | mujoco | pymeshlab | open3d | build123d | pycolmap"
+        f"Unsupported exec engine '{engine}'. Expected: blender | houdini | unreal | after_effects | godot | pychrono | genesis | mitsuba | mujoco | pymeshlab | open3d | build123d | pycolmap"
     )

@@ -11,6 +11,7 @@ import subprocess
 import sys
 from typing import Any
 
+from o3d.cloud_shard import build_shard_bundle, plan_vdb_hybrid_shards, scan_external_caches
 from o3d.compute_router import HybridRenderCoordinator, discover_remote_nodes
 from o3d.config import get_config
 from o3d.core.blender_runner import BlenderJobError, run_blender_job
@@ -495,6 +496,85 @@ def render_clay_animatic(
 
 def _cmd_render(args: argparse.Namespace) -> int:
     try:
+        # External-Cache VDB Hybrid Shard Planning / Minimal Bundle Staging mode (zero render cost)
+        if getattr(args, "shard_plan", None) or getattr(args, "build_shards", None):
+            frames_list = parse_frame_spec(args.frames)
+            cache_dirs = [
+                d.strip()
+                for chunk in (getattr(args, "cache_dir", None) or [])
+                for d in str(chunk).split(",")
+                if d.strip()
+            ]
+            raw_cw = getattr(args, "cloud_workers", None)
+            if raw_cw:
+                cw_str = str(raw_cw).strip()
+                if cw_str.isdigit():
+                    cloud_workers = [
+                        {"id": f"cloud_w{i}", "platform": "cloud", "account": f"acc{i}", "gpu": "gpu_t4x2"}
+                        for i in range(1, int(cw_str) + 1)
+                    ]
+                elif Path(cw_str).is_file():
+                    cloud_workers = json.loads(Path(cw_str).read_text(encoding="utf-8-sig"))
+                else:
+                    cloud_workers = json.loads(cw_str)
+            else:
+                remote = discover_remote_nodes()
+                colab_cnt = int((remote.get("colab") or {}).get("count", 0))
+                cloud_workers = [
+                    {"id": f"colab_w{i}", "platform": "colab", "account": f"colab_{i}", "gpu": "gpu_t4"}
+                    for i in range(1, max(1, colab_cnt) + 1)
+                ]
+            extra_files = [
+                f.strip()
+                for chunk in (getattr(args, "extra_file", None) or [])
+                for f in str(chunk).split(",")
+                if f.strip()
+            ]
+            plan = plan_vdb_hybrid_shards(
+                args.scene_blend,
+                frames_list,
+                cache_dirs=cache_dirs,
+                texture_dir=getattr(args, "texture_dir", None),
+                extra_files=extra_files,
+                cloud_workers=cloud_workers,
+                local_enabled=not bool(getattr(args, "cloud_only", False)),
+                local_frame_ratio=float(getattr(args, "local_ratio", 0.28)),
+                max_bundle_mb=float(getattr(args, "max_bundle_mb", 480.0)),
+            )
+            if getattr(args, "build_shards", None):
+                stage_dir = Path(args.build_shards).expanduser().resolve()
+                stage_dir.mkdir(parents=True, exist_ok=True)
+                c_idx = scan_external_caches(cache_dirs)
+                staged: list[dict[str, Any]] = []
+                for sh in plan.get("cloud_shards") or []:
+                    b = build_shard_bundle(
+                        sh["shard_id"],
+                        sh["frames"],
+                        args.scene_blend,
+                        stage_dir / f"{sh['shard_id']}_bundle.zip",
+                        cache_index=c_idx,
+                        texture_dir=getattr(args, "texture_dir", None),
+                        extra_files=extra_files,
+                    )
+                    staged.append(b)
+                plan["staged_bundles"] = staged
+            if getattr(args, "shard_plan", None):
+                sp = Path(args.shard_plan).expanduser().resolve()
+                sp.parent.mkdir(parents=True, exist_ok=True)
+                sp.write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                plan["plan_path"] = str(sp)
+            if args.json:
+                print(json.dumps(plan, indent=2, ensure_ascii=False))
+            else:
+                bw = plan["bandwidth"]
+                print(
+                    f"[o3d render --shard-plan] frames={plan['pending_frames_count']} "
+                    f"cloud_shards={len(plan['cloud_shards'])} "
+                    f"upload={bw['sharded_upload_mb']}MB vs naive {bw['naive_upload_mb']}MB "
+                    f"(saved {bw['saved_pct']}%)"
+                )
+            return 0
+
         if bool(getattr(args, "clay", False)):
             res = render_clay_animatic(
                 args.scene_blend,
@@ -591,6 +671,15 @@ def register_cli(subparsers: Any) -> Any:
     parser.add_argument("--clay-width", type=int, default=960, help="Clay animatic width in pixels (default: 960)")
     parser.add_argument("--clay-kind", choices=("video", "still", "cad"), default="video", help="Clay mode: video animatic or 4-angle still/CAD turnaround")
     parser.add_argument("--clay-engine", choices=("eevee", "cycles"), default="eevee", help="Clay render engine (default: eevee)")
+    parser.add_argument("--cache-dir", action="append", default=None, help="External per-frame VDB/POP/Alembic cache dir(s) for hybrid sharding")
+    parser.add_argument("--texture-dir", default=None, help="External texture directory included in cloud shard bundles")
+    parser.add_argument("--extra-file", action="append", default=None, help="Extra script/JSON files bundled with cloud shards (e.g. dynamics.json)")
+    parser.add_argument("--cloud-workers", default=None, help="Cloud worker count (e.g. '6') or JSON/path worker spec list for VDB sharding")
+    parser.add_argument("--local-ratio", type=float, default=0.28, help="Heaviest cache frame ratio pinned to local GPU with zero upload (default: 0.28)")
+    parser.add_argument("--max-bundle-mb", type=float, default=480.0, help="Max per-slice cloud zip budget in MB before auto-chunking (default: 480)")
+    parser.add_argument("--cloud-only", action="store_true", help="Disable local GPU pinning in hybrid VDB shard plan")
+    parser.add_argument("--shard-plan", default=None, help="Compute external-cache VDB hybrid sharding plan and save JSON to this path")
+    parser.add_argument("--build-shards", default=None, help="Stage minimal per-slice cloud ZIP bundles into this directory")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     parser.set_defaults(func=_cmd_render)
     return parser
