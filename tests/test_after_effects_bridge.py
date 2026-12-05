@@ -67,6 +67,12 @@ def test_after_effects_catalog_and_jsx_es3_hygiene() -> None:
     assert "=>" not in no_comments, "ExtendScript must not use ES6 arrow functions"
     assert "`" not in no_comments, "ExtendScript must not use template literals"
     assert "assemble_finishing" in src and "run_script" in src and "bitsPerChannel" in src
+    # AE 2026 headless safety & 32-bit scale guards
+    assert "if (!app.project)" in src, "Must guard app.newProject() in -noui mode"
+    assert "DO_NOT_SAVE_CHANGES" in src, "Must close project without save prompt before app.quit()"
+    assert "VISINF Grain Implant" in src and "VISINF Grain Implant-0021" in src
+    assert "ADBE Add Grain" not in src, "Legacy non-existent matchName should be replaced by VISINF Grain Implant"
+    assert "_resolveGlowThreshold255" in src, "Must normalize ADBE Glo2-0002 to 0..255 scale"
 
 
 def test_discover_after_effects_from_env_and_version_parse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -205,16 +211,92 @@ def test_run_after_effects_build_and_render_and_exec_mock(
     assert res["bits_per_channel"] == 32
     assert res["render"]["ok"] is True
     assert res["render"]["out_exists"] is True
+    assert res["render"]["rendered_frame_count"] == 1
     assert out_mov.is_file()
-    assert any("-noui" in c and "-r" in c for c in calls)
-    assert any("-project" in c and "-comp" in c and "Cyber_Finishing" in c for c in calls)
+    # AE 2026 Windows headless contract: -noui -s "$.evalFile('...');" (NOT -noui -r)
+    assert any("-noui" in c and "-s" in c and any("$.evalFile(" in arg for arg in c) for c in calls)
+    assert any(
+        "-project" in c
+        and "-comp" in c
+        and "Cyber_Finishing" in c
+        and "-mfr" in c
+        and "ON" in c
+        and "-mem_usage" in c
+        for c in calls
+    )
+
+    # Sequence output template ([####]) should detect rendered frame files cleanly
+    seq_tpl = tmp_path / "deliverables" / "seq" / "frame_[####].tif"
+
+    def _fake_seq_subproc(cmd, *, env=None, cwd=None, timeout=600.0):
+        out_dir = seq_tpl.parent
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for idx in range(3):
+            (out_dir / f"frame_{idx:04d}.tif").write_bytes(b"TIF_DATA")
+        return subprocess.CompletedProcess(cmd, 0, stdout="OK", stderr="")
+
+    monkeypatch.setattr("o3d.engines.runners._run_subprocess", _fake_seq_subproc)
+    seq_res = run_after_effects_render(tmp_path / "work" / "shot.aep", seq_tpl, comp_name="Cyber_Finishing")
+    assert seq_res["out_exists"] is True
+    assert seq_res["rendered_frame_count"] == 3
 
     # Test exec_engine_script with custom .jsx and alias "ae"
+    monkeypatch.setattr("o3d.engines.runners._run_subprocess", _fake_subproc)
     custom_jsx = tmp_path / "custom_hud.jsx"
     custom_jsx.write_text("var x = 1;", encoding="utf-8")
     exec_res = exec_engine_script("ae", custom_jsx, params={"title": "TEST"})
     assert exec_res["ok"] is True
     assert exec_res["op"] == "run_script"
+
+
+def test_subprocess_gbk_decode_and_compat_volume_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib
+    from types import SimpleNamespace
+    from o3d.engines.runners import _decode_subprocess_bytes
+
+    gbk_bytes = "完成的合成：测试".encode("gbk")
+    assert "完成的合成" in _decode_subprocess_bytes(gbk_bytes)
+    assert _decode_subprocess_bytes("UTF8测试".encode("utf-8")) == "UTF8测试"
+
+    # Verify _compat helpers in host Python without real bpy (MIT/GPL boundary preserved)
+    stub_bpy = SimpleNamespace(
+        app=SimpleNamespace(version=(5, 3, 0)),
+        context=SimpleNamespace(preferences=SimpleNamespace(addons={})),
+    )
+    monkeypatch.setitem(sys.modules, "bpy", stub_bpy)
+    monkeypatch.delitem(sys.modules, "_compat", raising=False)
+    compat_dir = str(Path(__file__).resolve().parents[1] / "bridges" / "blender")
+    if compat_dir not in sys.path:
+        sys.path.insert(0, compat_dir)
+    _compat = importlib.import_module("_compat")
+
+    vol_node = SimpleNamespace(type="VOLUME_PRINCIPLED")
+    vol_mat = SimpleNamespace(node_tree=SimpleNamespace(nodes=[vol_node]))
+    proxy_mesh = SimpleNamespace(type="MESH", name="Custom_Egg_Behind_Car", data=SimpleNamespace(materials=[vol_mat]))
+    solid_mat = SimpleNamespace(node_tree=SimpleNamespace(nodes=[SimpleNamespace(type="BSDF_PRINCIPLED")]))
+    hero_mesh = SimpleNamespace(type="MESH", name="Car_Body_Shell", data=SimpleNamespace(materials=[solid_mat]))
+
+    assert _compat.is_volume_or_fx_proxy_object(proxy_mesh) is True
+    assert _compat.is_volume_or_fx_proxy_object(hero_mesh) is False
+
+    # Verify configure_quiet_gpu_cycles disables persistent_data when VOLUME object exists
+    fake_scene_vdb = SimpleNamespace(
+        render=SimpleNamespace(engine="EEVEE", threads_mode="AUTO", threads=16, use_persistent_data=True),
+        cycles=SimpleNamespace(device="CPU", samples=1, use_adaptive_sampling=False, adaptive_threshold=0.1, use_denoising=False, denoiser="OPTIX"),
+        objects=[SimpleNamespace(type="VOLUME", name="Badlands_Pyro_VDB")],
+    )
+    info_vdb = _compat.configure_quiet_gpu_cycles(fake_scene_vdb, activate_gpu_backend=False)
+    assert info_vdb["persistent_data"] is False
+    assert fake_scene_vdb.render.use_persistent_data is False
+
+    fake_scene_static = SimpleNamespace(
+        render=SimpleNamespace(engine="EEVEE", threads_mode="AUTO", threads=16, use_persistent_data=False),
+        cycles=SimpleNamespace(device="CPU", samples=1, use_adaptive_sampling=False, adaptive_threshold=0.1, use_denoising=False, denoiser="OPTIX"),
+        objects=[hero_mesh],
+    )
+    info_static = _compat.configure_quiet_gpu_cycles(fake_scene_static, activate_gpu_backend=False)
+    assert info_static["persistent_data"] is True
+    assert fake_scene_static.render.use_persistent_data is True
 
 
 def test_router_and_planner_after_effects_and_graceful_fallback() -> None:

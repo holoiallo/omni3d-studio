@@ -46,7 +46,7 @@ def _apply_color_coded_clay(scene: bpy.types.Scene) -> None:
 
     for obj in bpy.data.objects:
         low = obj.name.lower()
-        if obj.type == "VOLUME" or any(k in low for k in ("vdb", "volume", "fog", "mist", "rain_curtain", "pop_droplet", "raindrop")):
+        if _compat.is_volume_or_fx_proxy_object(obj):
             obj.hide_render = True
             continue
         if obj.type != "MESH" or not obj.data:

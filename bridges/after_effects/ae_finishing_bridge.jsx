@@ -1,7 +1,7 @@
 /* Omni3D Studio — Headless Adobe After Effects ExtendScript Bridge (ES3-compatible).
  *
  * Driven out-of-process by `o3d.engines.runners.run_after_effects_job(...)` via:
- *   AfterFX.exe -noui -r <this_script.jsx>
+ *   AfterFX.exe -noui -s "$.evalFile('<this_script.jsx>');"
  *
  * Contract:
  *   - Reads JSON job specification path from env var `O3D_AE_JOB_JSON`.
@@ -105,12 +105,21 @@
         var probes = [
             "ADBE Glo2",
             "ADBE Lumetri",
+            "ADBE Exposure2",
+            "ADBE Color Balance 2",
+            "ADBE Vibrance",
             "ADBE CurvesCustom",
+            "ADBE Extract",
+            "ADBE Motion Blur",
+            "ADBE Tint",
             "ADBE Camera Lens Blur",
-            "ADBE Add Grain",
-            "ADBE Noise2",
-            "ADBE Fast Blur",
             "ADBE Gaussian Blur 2",
+            "ADBE Unsharp Mask2",
+            "ADBE Optics Compensation",
+            "CC Vignette",
+            "VISINF Grain Implant",
+            "ADBE Noise HLS Auto",
+            "ADBE Noise2",
             "VIDEOCOPILOT OpticalFlares",
             "PE Deep Glow",
             "RG Magic Bullet Looks"
@@ -239,8 +248,41 @@
         }
     }
 
+    function _resolveGlowThreshold255(params) {
+        // AE ADBE Glo2-0002 always uses 0..255 scale even in 32-bit float comps (default 153 = 60%).
+        // Passing legacy 78 washes out dark night midtones (~30%); highlight-only glow belongs in 205..225.
+        if (params.glow_threshold_255 !== undefined && params.glow_threshold_255 !== null) {
+            return Math.max(0, Math.min(255, Number(params.glow_threshold_255)));
+        }
+        if (params.glow_threshold !== undefined && params.glow_threshold !== null) {
+            var raw = Number(params.glow_threshold);
+            if (raw <= 1.0) {
+                return Math.max(0, Math.min(255, raw * 255.0));
+            }
+            if (raw <= 100.0) {
+                return Math.max(0, Math.min(255, raw * 2.55));
+            }
+            return Math.max(0, Math.min(255, raw));
+        }
+        return 208; // ~81.5% highlight-only threshold (zero washed shadows)
+    }
+
+    function _applyLocaleSafeTemplate(targetObj, candidates) {
+        for (var i = 0; i < candidates.length; i++) {
+            try {
+                targetObj.applyTemplate(candidates[i]);
+                return candidates[i];
+            } catch (e) {}
+        }
+        return null;
+    }
+
     function _runAssembleFinishing(params) {
-        app.newProject();
+        // In AE -noui headless mode, app.project already exists as an empty project; calling app.newProject()
+        // unconditionally can abort headless execution on AE 2026!
+        if (!app.project) {
+            app.newProject();
+        }
         app.project.bitsPerChannel = Number(params.bits_per_channel || 32);
 
         var width = Number(params.width || 1920);
@@ -299,25 +341,45 @@
             } else if (_hasEffect("ADBE Glo2")) {
                 var gl = fxGrp.addProperty("ADBE Glo2");
                 try {
-                    gl.property("ADBE Glo2-0002").setValue(Number(params.glow_threshold || 78));
-                    gl.property("ADBE Glo2-0003").setValue(Number(params.glow_radius || 42));
-                    gl.property("ADBE Glo2-0004").setValue(Number(params.glow_intensity || 0.65));
+                    gl.property("ADBE Glo2-0002").setValue(_resolveGlowThreshold255(params));
+                    gl.property("ADBE Glo2-0003").setValue(Number(params.glow_radius || 24));
+                    gl.property("ADBE Glo2-0004").setValue(Number(params.glow_intensity || 0.25));
                 } catch (e) {}
                 effectsApplied.push("ADBE Glo2");
             }
             layersCreated.push(glowAdj.name);
         }
 
-        // Optional Subtle Film Grain adjustment layer
+        // Optional Subtle Film Grain adjustment layer (prefer authentic VISINF Grain Implant in Final Output mode!)
         if (params.grain && Number(params.grain) > 0) {
             var grainAdj = comp.layers.addSolid([1, 1, 1], "O3D_Film_Grain", width, height, 1.0, duration);
             grainAdj.adjustmentLayer = true;
             var gFx = grainAdj.property("ADBE Effect Parade");
-            if (_hasEffect("ADBE Noise2")) {
+            var gVal = Number(params.grain);
+            if (_hasEffect("VISINF Grain Implant")) {
+                var gr = gFx.addProperty("VISINF Grain Implant");
+                try {
+                    // CRITICAL: Viewing Mode [0021]=3 is Final Output (default 1 renders a white preview box!)
+                    gr.property("VISINF Grain Implant-0021").setValue(3);
+                    gr.property("VISINF Grain Implant-0028").setValue(0); // Show Box = OFF
+                    gr.property("VISINF Grain Implant-0008").setValue(gVal);
+                    gr.property("VISINF Grain Implant-0007").setValue(Number(params.grain_size || 0.8));
+                    gr.property("VISINF Grain Implant-0130").setValue(Number(params.grain_softness || 0.38));
+                    gr.property("VISINF Grain Implant-0006").setValue(Number(params.grain_saturation || 0.2));
+                } catch (eGr) {}
+                effectsApplied.push("VISINF Grain Implant");
+            } else if (_hasEffect("ADBE Noise HLS Auto")) {
+                var nh = gFx.addProperty("ADBE Noise HLS Auto");
+                try {
+                    nh.property("ADBE Noise HLS Auto-0003").setValue(gVal * 8.0);
+                    nh.property("ADBE Noise HLS Auto-0004").setValue(gVal * 2.0);
+                } catch (eNh) {}
+                effectsApplied.push("ADBE Noise HLS Auto");
+            } else if (_hasEffect("ADBE Noise2")) {
                 var ns = gFx.addProperty("ADBE Noise2");
                 try {
-                    ns.property("ADBE Noise2-0001").setValue(Number(params.grain) * 100.0);
-                } catch (e) {}
+                    ns.property("ADBE Noise2-0001").setValue(gVal * 100.0);
+                } catch (eNs) {}
                 effectsApplied.push("ADBE Noise2");
             }
             layersCreated.push(grainAdj.name);
@@ -335,11 +397,29 @@
             layersCreated.push("O3D_Hero_Title");
         }
 
-        // Queue output item if out_video / out_path provided
+        // Queue output item with locale-safe Render Settings & Output Module templates (Chinese + English)
         var rqItem = comp ? app.project.renderQueue.items.add(comp) : null;
-        if (rqItem && params.out_path) {
-            var om = rqItem.outputModule(1);
-            om.file = new File(String(params.out_path));
+        if (rqItem) {
+            _applyLocaleSafeTemplate(rqItem, ["最佳设置", "Best Settings"]);
+            if (params.out_path) {
+                var om = rqItem.outputModule(1);
+                var outStr = String(params.out_path);
+                if (/\.(tif|tiff)$/i.test(outStr) || outStr.indexOf("[#") >= 0) {
+                    _applyLocaleSafeTemplate(om, [
+                        "带有 Alpha 的 TIFF 序列 ",
+                        "带有 Alpha 的 TIFF 序列",
+                        "TIFF Sequence with Alpha"
+                    ]);
+                } else if (/\.mp4$/i.test(outStr)) {
+                    _applyLocaleSafeTemplate(om, [
+                        "H.264 - 匹配渲染设置 - 40 Mbps",
+                        "H.264 - Match Render Settings - 40 Mbps",
+                        "H.264 - 匹配渲染设置 - 15 Mbps",
+                        "H.264 - Match Render Settings - 15 Mbps"
+                    ]);
+                }
+                om.file = new File(outStr);
+            }
         }
 
         var aepPath = String(params.out_aep || params.aep_path || "");
@@ -440,6 +520,11 @@
                 }
             }
         } catch (wErr) {}
+        try {
+            if (app.project) {
+                app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
+            }
+        } catch (eClose) {}
         try {
             app.endSuppressDialogs(false);
         } catch (e2) {}

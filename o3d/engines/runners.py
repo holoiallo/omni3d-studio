@@ -32,6 +32,19 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _decode_subprocess_bytes(raw: bytes | str | None) -> str:
+    if raw is None:
+        return ""
+    if isinstance(raw, str):
+        return raw
+    for enc in ("utf-8", "gbk", "cp936", "latin-1"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
 def _run_subprocess(
     cmd: list[str],
     *,
@@ -46,14 +59,17 @@ def _run_subprocess(
         "cwd": str(cwd) if cwd else None,
         "env": merged_env,
         "capture_output": True,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
         "timeout": timeout,
     }
     if sys.platform == "win32":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    return subprocess.run(cmd, **kwargs)
+    raw_proc = subprocess.run(cmd, **kwargs)
+    return subprocess.CompletedProcess(
+        args=raw_proc.args,
+        returncode=raw_proc.returncode,
+        stdout=_decode_subprocess_bytes(raw_proc.stdout),
+        stderr=_decode_subprocess_bytes(raw_proc.stderr),
+    )
 
 
 # --------------------------------------------------------------------------------------
@@ -849,6 +865,17 @@ def run_houdini_job(op: str, params: dict[str, Any]) -> dict[str, Any]:
         raise EngineRunError(f"Houdini job failed (rc={proc.returncode}): {(proc.stderr or proc.stdout)[-800:]}")
 
 
+def _count_rendered_sequence_outputs(dst_p: Path) -> int:
+    """Count rendered files for an AE sequence output path like `frame_[####].tif`."""
+    name = dst_p.name
+    if "[" in name and "#" in name and "]" in name:
+        import re
+
+        glob_name = re.sub(r"\[#+\]", "*", name)
+        return sum(1 for p in dst_p.parent.glob(glob_name) if p.is_file() and p.stat().st_size > 0)
+    return 1 if (dst_p.is_file() and dst_p.stat().st_size > 0) else 0
+
+
 def run_after_effects_render(
     project_aep: str | Path,
     out_path: str | Path,
@@ -859,6 +886,10 @@ def run_after_effects_render(
     rs_template: str | None = None,
     om_template: str | None = None,
     sound: bool = True,
+    mfr: bool = True,
+    mfr_max_cpu: int = 100,
+    mem_cache_pct: int = 30,
+    mem_max_pct: int = 60,
     timeout: float = 1800.0,
 ) -> dict[str, Any]:
     """Render an Adobe After Effects `.aep` composition headlessly via `aerender`."""
@@ -887,6 +918,16 @@ def run_after_effects_render(
         cmd.extend(["-RStemplate", str(rs_template)])
     if om_template:
         cmd.extend(["-OMtemplate", str(om_template)])
+    if mfr:
+        cmd.extend(["-mfr", "ON", str(max(10, min(100, int(mfr_max_cpu))))])
+    else:
+        cmd.extend(["-mfr", "OFF", "100"])
+    if mem_cache_pct and mem_max_pct:
+        cmd.extend([
+            "-mem_usage",
+            str(max(10, min(90, int(mem_cache_pct)))),
+            str(max(20, min(95, int(mem_max_pct)))),
+        ])
     cmd.extend(["-sound", "ON" if sound else "OFF", "-output", str(dst_p)])
 
     cfg = get_config(probe_blender=False)
@@ -896,6 +937,7 @@ def run_after_effects_render(
         raise EngineRunError(
             f"aerender failed (rc={proc.returncode}): {(proc.stderr or proc.stdout)[-800:]}"
         )
+    rendered_count = _count_rendered_sequence_outputs(dst_p)
     return {
         "ok": True,
         "engine": "after_effects",
@@ -904,7 +946,10 @@ def run_after_effects_render(
         "project_aep": str(aep_p),
         "comp_name": comp_name,
         "out_path": str(dst_p),
-        "out_exists": dst_p.is_file(),
+        "out_exists": rendered_count > 0,
+        "rendered_frame_count": rendered_count,
+        "mfr": bool(mfr),
+        "mem_usage": [int(mem_cache_pct), int(mem_max_pct)],
         "returncode": proc.returncode,
         "stdout_tail": (proc.stdout or "")[-1000:],
         "stderr_tail": (proc.stderr or "")[-600:],
@@ -935,6 +980,10 @@ def run_after_effects_job(
             rs_template=job_params.get("rs_template"),
             om_template=job_params.get("om_template"),
             sound=bool(job_params.get("sound", True)),
+            mfr=bool(job_params.get("mfr", True)),
+            mfr_max_cpu=int(job_params.get("mfr_max_cpu", 100)),
+            mem_cache_pct=int(job_params.get("mem_cache_pct", 30)),
+            mem_max_pct=int(job_params.get("mem_max_pct", 60)),
             timeout=timeout,
         )
 
@@ -964,7 +1013,10 @@ def run_after_effects_job(
             json.dumps({"op": norm_op, "params": job_params, "receipt_path": str(receipt_path)}, indent=2),
             encoding="utf-8",
         )
-        cmd = [str(fx_exe), "-noui", "-r", str(bridge_jsx)]
+        # Empirically verified on AE 2026 Windows: `-noui -r <file>` exits rc=1 without executing script,
+        # whereas `-noui -s "$.evalFile('<posix_path>');"` runs headlessly in ~6s with zero UI or Safe-Mode popups.
+        jsx_posix = bridge_jsx.resolve().as_posix().replace("'", "\\'")
+        cmd = [str(fx_exe), "-noui", "-s", f"$.evalFile('{jsx_posix}');"]
         cfg = get_config(probe_blender=False)
         with queue_acquire("blender", queue_dir=cfg.queue_dir, label=f"after_effects_{norm_op}"):
             proc = _run_subprocess(
@@ -998,6 +1050,10 @@ def run_after_effects_job(
                 rs_template=job_params.get("rs_template"),
                 om_template=job_params.get("om_template"),
                 sound=bool(job_params.get("sound", True)),
+                mfr=bool(job_params.get("mfr", True)),
+                mfr_max_cpu=int(job_params.get("mfr_max_cpu", 100)),
+                mem_cache_pct=int(job_params.get("mem_cache_pct", 30)),
+                mem_max_pct=int(job_params.get("mem_max_pct", 60)),
                 timeout=timeout,
             )
             data["render"] = ren

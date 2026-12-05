@@ -512,8 +512,14 @@ def configure_quiet_gpu_cycles(
     ecores: int = 4,
     use_gpu_denoising: bool = True,
     activate_gpu_backend: bool = True,
+    persistent_data: bool | None = None,
 ) -> dict[str, Any]:
-    """Configure low-thermal host-thread + GPU Cycles + GPU OIDN denoising (avoids silent CPU fallback)."""
+    """Configure low-thermal host-thread + GPU Cycles + GPU OIDN denoising (avoids silent CPU fallback).
+
+    When `persistent_data` is None, automatically disables `scene.render.use_persistent_data`
+    if the scene contains any `VOLUME` objects (e.g., animated external OpenVDB caches) to
+    prevent cumulative VRAM spillover on 8-12 GB GPUs during multi-hundred-frame sequences.
+    """
     backend = enable_cycles_gpu_device(scene) if activate_gpu_backend else getattr(scene.cycles, "device", "GPU")
     scene.render.engine = "CYCLES"
     if hasattr(scene.cycles, "device") and not activate_gpu_backend:
@@ -535,8 +541,13 @@ def configure_quiet_gpu_cycles(
         scene.render.threads_mode = "FIXED"
     if hasattr(scene.render, "threads"):
         scene.render.threads = max(1, int(ecores))
+    if persistent_data is None:
+        has_volumes = any(getattr(o, "type", None) == "VOLUME" for o in getattr(scene, "objects", []) or [])
+        resolved_persistent = not has_volumes
+    else:
+        resolved_persistent = bool(persistent_data)
     if hasattr(scene.render, "use_persistent_data"):
-        scene.render.use_persistent_data = True
+        scene.render.use_persistent_data = resolved_persistent
     return {
         "engine": scene.render.engine,
         "device": getattr(scene.cycles, "device", "GPU"),
@@ -544,7 +555,50 @@ def configure_quiet_gpu_cycles(
         "samples": int(scene.cycles.samples),
         "threads": int(getattr(scene.render, "threads", ecores)),
         "gpu_denoising_enabled": bool(gpu_denoise_ok and use_gpu_denoising),
+        "persistent_data": resolved_persistent,
     }
+
+
+def is_volume_or_fx_proxy_object(obj: Any) -> bool:
+    """Return True for Volume objects or Mesh proxies whose materials carry volumetric shader nodes
+    (VOLUME_PRINCIPLED / VOLUME_SCATTER / VOLUME_ABSORPTION) or known FX proxy names, so clay,
+    wireframe, and UV-checker material_override passes never turn fog boxes or mist ellipsoids
+    into opaque grey blocks.
+    """
+    if getattr(obj, "type", None) == "VOLUME":
+        return True
+    low = str(getattr(obj, "name", "") or "").lower()
+    if any(
+        k in low
+        for k in (
+            "vdb",
+            "volume",
+            "fog",
+            "mist",
+            "veil",
+            "hl_cone",
+            "beam_cone",
+            "rain_curtain",
+            "pop_droplet",
+            "raindrop",
+            "houdini_pop",
+            "atmo_domain",
+            "glow_box",
+        )
+    ):
+        return True
+    if getattr(obj, "type", None) == "MESH":
+        data = getattr(obj, "data", None)
+        mats = getattr(data, "materials", None) if data is not None else None
+        if mats:
+            for mat in mats:
+                nt = getattr(mat, "node_tree", None) if mat is not None else None
+                if nt is None:
+                    continue
+                for nd in getattr(nt, "nodes", []) or []:
+                    if getattr(nd, "type", None) in ("VOLUME_PRINCIPLED", "VOLUME_SCATTER", "VOLUME_ABSORPTION"):
+                        return True
+    return False
 
 
 def bind_velocity_attribute(
