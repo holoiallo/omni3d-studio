@@ -730,7 +730,9 @@ def discover_after_effects(user_cfg: dict[str, Any] | None = None) -> dict[str, 
                 aerender_cands.append(base / aer_name)
                 afterfx_cands.append(base / fx_name)
         else:
-            aerender_cands.append(p / aer_name)
+            for base in (p, p / "Support Files"):
+                aerender_cands.append(base / aer_name)
+                afterfx_cands.append(base / fx_name)
             for app_dir in sorted(p.glob("Adobe After Effects*.app"), reverse=True):
                 afterfx_cands.append(app_dir / "Contents" / "MacOS" / fx_name)
             afterfx_cands.append(p / "Contents" / "MacOS" / fx_name)

@@ -96,6 +96,21 @@ def test_discover_after_effects_from_env_and_version_parse(tmp_path: Path, monke
     assert Path(info["afterfx_path"]).resolve() == fx.resolve()
     assert info["version"] == "2025"
 
+    # Also verify non-Windows (Linux/macOS) discovery finds Support Files/ layout cleanly
+    linux_root = tmp_path / "linux_ae" / "Adobe After Effects 2026" / "Support Files"
+    linux_root.mkdir(parents=True)
+    l_aer = linux_root / "aerender"
+    l_fx = linux_root / "After Effects"
+    l_aer.write_bytes(b"stub")
+    l_fx.write_bytes(b"stub")
+    monkeypatch.setattr("o3d.engines.registry.sys.platform", "linux")
+    monkeypatch.setenv("O3D_AE_PATH", str(linux_root.parent))
+    l_info = discover_after_effects(user_cfg={})
+    assert l_info["found"] is True
+    assert Path(l_info["aerender_path"]).resolve() == l_aer.resolve()
+    assert Path(l_info["afterfx_path"]).resolve() == l_fx.resolve()
+    assert l_info["version"] == "2026"
+
 
 def test_smoke_probe_after_effects_cli_mock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     aer = tmp_path / "aerender.exe"
