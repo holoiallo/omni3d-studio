@@ -116,6 +116,8 @@ def test_cli_npr_char_route_json() -> None:
         cwd=str(repo),
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     )
     assert '"engine": "flowhmr_sam3d_wilor_v3"' in proc.stdout

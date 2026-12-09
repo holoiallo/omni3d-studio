@@ -13,6 +13,17 @@ from typing import Any, Callable
 from o3d import __version__
 
 
+def _ensure_utf8_stdio() -> None:
+    """Reconfigure stdout/stderr to UTF-8 so Chinese/Unicode JSON never crashes on cp1252 Windows consoles."""
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 @dataclass(frozen=True, slots=True)
 class SubcommandSpec:
     name: str
@@ -85,6 +96,7 @@ def _find_subcommand_token(argv: list[str]) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _ensure_utf8_stdio()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(
         prog="o3d",

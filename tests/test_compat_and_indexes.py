@@ -191,3 +191,39 @@ print("ZERO_OPT_DEPS_PASS")
     assert proc.returncode == 0 and "ZERO_OPT_DEPS_PASS" in proc.stdout, (
         f"Base-only compatibility check failed (rc={proc.returncode}): {proc.stdout}\n{proc.stderr}"
     )
+
+
+def test_manifold3d_v3_exception_and_cp1252_cli_utf8_compatibility(tmp_path: Path) -> None:
+    """Verify `_safe_construct_manifold` handles manifold3d>=3.3 ManifoldError & CLI handles cp1252 locale."""
+    import types
+    from o3d.cad.mesh_hygiene import _safe_construct_manifold
+
+    class _FakeManifoldError(RuntimeError):
+        pass
+
+    class _RaisingManifold:
+        def __init__(self, _mesh):
+            raise _FakeManifoldError("Not manifold")
+
+    fake_m3 = types.SimpleNamespace(Manifold=_RaisingManifold)
+    mf, ok, status = _safe_construct_manifold(fake_m3, object())
+    assert mf is None and ok is False and "Not manifold" in status
+
+    # Simulate English Windows cp1252 console encoding without `-X utf8`
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "cp1252"
+    env.pop("PYTHONUTF8", None)
+    proc = subprocess.run(
+        [sys.executable, "-m", "o3d", "npr", "char-route", "二次元少女腾空星跳比耶欢呼", "--json"],
+        cwd=str(REPO),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 0, f"CLI failed under cp1252: {proc.stderr}"
+    assert "flowhmr_sam3d_wilor_v3" in proc.stdout
+

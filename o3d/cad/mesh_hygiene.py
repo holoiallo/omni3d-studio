@@ -49,6 +49,22 @@ def _clean_trimesh_basic(mesh: Any) -> Any:
     return mesh
 
 
+def _safe_construct_manifold(m3: Any, m_mesh: Any) -> tuple[Any | None, bool, str]:
+    """Construct `manifold3d.Manifold` compatibly across manifold3d 2.x/3.0 (.status()) and >=3.3 (raises ManifoldError)."""
+    try:
+        mf = m3.Manifold(m_mesh)
+    except Exception as exc:
+        return None, False, f"{type(exc).__name__}: {exc}"
+    status_fn = getattr(mf, "status", None)
+    no_err = getattr(getattr(m3, "Error", None), "NoError", None)
+    if callable(status_fn) and no_err is not None:
+        st = status_fn()
+        ok = (st == no_err) and not mf.is_empty()
+        return (mf if ok else None), ok, str(st)
+    ok = not mf.is_empty()
+    return (mf if ok else None), ok, ("NoError" if ok else "Empty")
+
+
 def _trimesh_to_manifold(mesh: Any) -> Any:
     import manifold3d as m3
     import trimesh
@@ -59,8 +75,8 @@ def _trimesh_to_manifold(mesh: Any) -> Any:
 
     m_mesh = m3.Mesh(vert_properties=verts, tri_verts=faces)
     m_mesh.merge()
-    mf = m3.Manifold(m_mesh)
-    if mf.status() == m3.Error.NoError and not mf.is_empty():
+    mf, mf_ok, _ = _safe_construct_manifold(m3, m_mesh)
+    if mf_ok and mf is not None:
         return mf
 
     # Try fixing winding & holes via trimesh repair
@@ -76,8 +92,8 @@ def _trimesh_to_manifold(mesh: Any) -> Any:
         tri_verts=np.asarray(repaired.faces, dtype=np.uint32),
     )
     m_mesh2.merge()
-    mf2 = m3.Manifold(m_mesh2)
-    if mf2.status() == m3.Error.NoError and not mf2.is_empty():
+    mf2, mf2_ok, mf2_status = _safe_construct_manifold(m3, m_mesh2)
+    if mf2_ok and mf2 is not None:
         return mf2
 
     # Fallback: per-component manifold extraction + boolean union
@@ -96,8 +112,8 @@ def _trimesh_to_manifold(mesh: Any) -> Any:
             tri_verts=np.asarray(part.faces, dtype=np.uint32),
         )
         pm.merge()
-        cand = m3.Manifold(pm)
-        if cand.status() == m3.Error.NoError and not cand.is_empty():
+        cand, cand_ok, _ = _safe_construct_manifold(m3, pm)
+        if cand_ok and cand is not None:
             valid_manifolds.append(cand)
         else:
             # Convex hull fallback for irreparably broken sub-shell
@@ -107,12 +123,12 @@ def _trimesh_to_manifold(mesh: Any) -> Any:
                 tri_verts=np.asarray(hull.faces, dtype=np.uint32),
             )
             hm.merge()
-            ch = m3.Manifold(hm)
-            if ch.status() == m3.Error.NoError and not ch.is_empty():
+            ch, ch_ok, _ = _safe_construct_manifold(m3, hm)
+            if ch_ok and ch is not None:
                 valid_manifolds.append(ch)
 
     if not valid_manifolds:
-        raise RuntimeError(f"manifold3d could not construct a valid manifold (status={mf2.status()})")
+        raise RuntimeError(f"manifold3d could not construct a valid manifold (status={mf2_status})")
 
     if len(valid_manifolds) == 1:
         return valid_manifolds[0]
@@ -336,10 +352,8 @@ def audit_mesh(
         tri_verts=np.asarray(mesh.faces, dtype=np.uint32),
     )
     m_mesh.merge()
-    mf = m3.Manifold(m_mesh)
-    mf_status = str(mf.status())
-    mf_ok = mf.status() == m3.Error.NoError and not mf.is_empty()
-    genus = int(mf.genus()) if mf_ok else -1
+    mf, mf_ok, mf_status = _safe_construct_manifold(m3, m_mesh)
+    genus = int(mf.genus()) if (mf_ok and mf is not None) else -1
 
     # Overhang analysis (> overhang_angle_deg from vertical, excluding flat build-plate bottom)
     normals = np.asarray(mesh.face_normals, dtype=np.float64)
