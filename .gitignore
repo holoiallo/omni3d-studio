@@ -53,3 +53,5 @@ desktop.ini
 # Keep bundled starter kits & IES profiles
 !assets/kits/*.blend
 !assets/ies/*.ies
+
+.cache/
