@@ -137,7 +137,7 @@ def test_prompt_enricher_colloquial_cad_and_nature_and_tiers() -> None:
     assert cad_res["anti_overengineering_guardrails"]["interaction_mode"] == "transparent_non_blocking"
     assert len(cad_res["user_summary_lines"]) == 3
 
-    # 2. Colloquial meadow & valley video prompt -> Houdini primary (even Apprentice) + Blender Cycles handoff row + -14.0 LUFS audio
+    # 2. Colloquial meadow & valley video prompt -> Houdini primary (even Apprentice) + Blender Cycles handoff + on-demand silent audio
     meadow_res = enrich_prompt_to_brief(
         "晨风吹拂的林缘草甸与溪谷密林，6秒镜头推进动画，带飘落叶片",
         tier="ultra",
@@ -145,11 +145,25 @@ def test_prompt_enricher_colloquial_cad_and_nature_and_tiers() -> None:
         vram_gb=12.0,
     )
     assert meadow_res["five_element_brief"]["is_video_or_animation"] is True
+    assert meadow_res["five_element_brief"]["audio_requested"] is False
     assert meadow_res["route"]["primary_engine"]["engine"] == "houdini"
     div_engines = [row["engine"] for row in meadow_res["engine_division_table"]]
     assert "houdini" in div_engines and "blender" in div_engines
-    assert any("-14.0 LUFS" in s for s in meadow_res["five_element_brief"]["deliverable_and_qa_standards"])
+    assert any("on-demand only" in s for s in meadow_res["five_element_brief"]["deliverable_and_qa_standards"])
+    assert not any("ban silent MP4" in s for s in meadow_res["five_element_brief"]["deliverable_and_qa_standards"])
     assert any("OpenEXR" in s for s in meadow_res["five_element_brief"]["deliverable_and_qa_standards"])
+    assert 1 <= len(meadow_res["route"]["active_pitfalls"]) <= 6
+
+    # 2b. Explicit audio request activates -14.0 LUFS standard in enrich_prompt_to_brief
+    meadow_audio_res = enrich_prompt_to_brief(
+        "晨风吹拂的林缘草甸与溪谷密林，6秒镜头推进动画，带风声和溪流音效",
+        tier="pro",
+        engines_probe=probe,
+        vram_gb=12.0,
+    )
+    assert meadow_audio_res["five_element_brief"]["audio_requested"] is True
+    assert any("-14.0 LUFS" in s for s in meadow_audio_res["five_element_brief"]["deliverable_and_qa_standards"])
+    assert any("-14.0 LUFS" in line for line in meadow_audio_res["user_summary_lines"])
 
     # 3. Lite tier must stay lightweight (no forced OpenEXR)
     lite_res = enrich_prompt_to_brief("晨风吹拂的林缘草甸与溪谷密林", tier="lite", engines_probe=probe, vram_gb=12.0)

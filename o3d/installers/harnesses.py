@@ -177,7 +177,7 @@ def _build_harness_plan(
     src_root: Path,
     python_exe: str,
 ) -> tuple[list[tuple[Path, bytes]], list[dict[str, Any]]]:
-    """Return `(owned_files, config_patches)` for one harness."""
+    """Return `(owned_files, config_patches)` for one harness (single unified `omni3d` skill)."""
     skill_md = _expand_skill_dir(_read_source_text(src_root, "SKILL.md"), src_root)
     cmd_md = _expand_skill_dir(_read_source_text(src_root, "commands/omni3d/SKILL.md"), src_root)
     rules_md = _expand_skill_dir(_read_source_text(src_root, "rules/AGENTS.md"), src_root)
@@ -186,7 +186,7 @@ def _build_harness_plan(
     if isinstance(plugin_data, dict):
         plugin_data["mcp_servers"] = {"omni3d": _mcp_server_entry(src_root, python_exe)}
         if harness == "antigravity":
-            plugin_data["skills"] = ["skills/omni3d-studio/SKILL.md", "skills/omni3d/SKILL.md"]
+            plugin_data["skills"] = ["skills/omni3d/SKILL.md"]
             plugin_data["commands"] = ["skills/omni3d/SKILL.md"]
     plugin_bytes = (json.dumps(plugin_data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
@@ -212,8 +212,7 @@ def _build_harness_plan(
         owned.append((plug_root / "plugin.json", plugin_bytes))
         owned.append((guard_dest, guard_bytes))
         owned.append((plug_root / "hooks.json", _build_antigravity_hooks_json(python_exe, guard_dest).encode("utf-8")))
-        owned.append((plug_root / "skills" / "omni3d-studio" / "SKILL.md", skill_md.encode("utf-8")))
-        owned.append((plug_root / "skills" / "omni3d" / "SKILL.md", cmd_md.encode("utf-8")))
+        owned.append((plug_root / "skills" / "omni3d" / "SKILL.md", skill_md.encode("utf-8")))
         owned.append((plug_root / "rules" / "AGENTS.md", rules_md.encode("utf-8")))
         for name, content in agent_files:
             owned.append((plug_root / "agents" / name, content.encode("utf-8")))
@@ -231,7 +230,7 @@ def _build_harness_plan(
     elif harness == "claude":
         claude_root = base_home / ".claude"
         guard_dest = claude_root / "hooks" / "omni3d_guard.py"
-        owned.append((claude_root / "skills" / "omni3d-studio" / "SKILL.md", skill_md.encode("utf-8")))
+        owned.append((claude_root / "skills" / "omni3d" / "SKILL.md", skill_md.encode("utf-8")))
         owned.append((claude_root / "commands" / "omni3d.md", cmd_md.encode("utf-8")))
         owned.append((guard_dest, guard_bytes))
         for name, content in agent_files:
@@ -256,8 +255,7 @@ def _build_harness_plan(
 
     elif harness == "codex":
         codex_root = base_home / ".codex"
-        owned.append((codex_root / "skills" / "omni3d-studio" / "SKILL.md", skill_md.encode("utf-8")))
-        owned.append((codex_root / "skills" / "omni3d" / "SKILL.md", cmd_md.encode("utf-8")))
+        owned.append((codex_root / "skills" / "omni3d" / "SKILL.md", skill_md.encode("utf-8")))
         owned.append((codex_root / "rules" / "omni3d-rules.md", rules_md.encode("utf-8")))
         patches.append(
             {
@@ -270,7 +268,7 @@ def _build_harness_plan(
 
     elif harness == "cursor":
         cursor_root = base_home / ".cursor"
-        owned.append((cursor_root / "skills" / "omni3d-studio" / "SKILL.md", skill_md.encode("utf-8")))
+        owned.append((cursor_root / "skills" / "omni3d" / "SKILL.md", skill_md.encode("utf-8")))
         owned.append((cursor_root / "rules" / "omni3d-rules.mdc", _build_cursor_mdc(rules_md).encode("utf-8")))
         owned.append((cursor_root / "commands" / "omni3d.md", cmd_md.encode("utf-8")))
         patches.append(
@@ -284,7 +282,7 @@ def _build_harness_plan(
 
     elif harness == "windsurf":
         ws_root = base_home / ".codeium" / "windsurf"
-        owned.append((ws_root / "skills" / "omni3d-studio" / "SKILL.md", skill_md.encode("utf-8")))
+        owned.append((ws_root / "skills" / "omni3d" / "SKILL.md", skill_md.encode("utf-8")))
         owned.append((ws_root / "rules" / "omni3d-rules.md", rules_md.encode("utf-8")))
         owned.append((ws_root / "workflows" / "omni3d.md", cmd_md.encode("utf-8")))
         patches.append(
@@ -298,7 +296,7 @@ def _build_harness_plan(
 
     elif harness == "cline":
         cline_root = base_home / ".cline"
-        owned.append((cline_root / "skills" / "omni3d-studio" / "SKILL.md", skill_md.encode("utf-8")))
+        owned.append((cline_root / "skills" / "omni3d" / "SKILL.md", skill_md.encode("utf-8")))
         owned.append((cline_root / "rules" / "omni3d-rules.md", rules_md.encode("utf-8")))
         owned.append((cline_root / "workflows" / "omni3d.md", cmd_md.encode("utf-8")))
         patches.append(
@@ -312,7 +310,7 @@ def _build_harness_plan(
 
     elif harness == "opencode":
         oc_root = base_home / ".config" / "opencode"
-        owned.append((oc_root / "skills" / "omni3d-studio" / "SKILL.md", skill_md.encode("utf-8")))
+        owned.append((oc_root / "skills" / "omni3d" / "SKILL.md", skill_md.encode("utf-8")))
         owned.append((oc_root / "commands" / "omni3d.md", cmd_md.encode("utf-8")))
         owned.append((oc_root / "rules" / "omni3d-rules.md", rules_md.encode("utf-8")))
         patches.append(
@@ -326,8 +324,7 @@ def _build_harness_plan(
 
     elif harness == "workbuddy":
         wb_root = base_home / ".workbuddy"
-        owned.append((wb_root / "skills" / "omni3d-studio" / "SKILL.md", skill_md.encode("utf-8")))
-        owned.append((wb_root / "skills" / "omni3d" / "SKILL.md", cmd_md.encode("utf-8")))
+        owned.append((wb_root / "skills" / "omni3d" / "SKILL.md", skill_md.encode("utf-8")))
         owned.append((wb_root / "rules" / "omni3d-rules.md", rules_md.encode("utf-8")))
         for name, content in agent_files:
             owned.append((wb_root / "agents" / name, content.encode("utf-8")))
@@ -344,6 +341,27 @@ def _build_harness_plan(
         raise ValueError(f"Unsupported harness: {harness}")
 
     return owned, patches
+
+
+def _legacy_superseded_paths(harness: str, base_home: Path) -> list[Path]:
+    """Return obsolete pre-consolidation skill directories/files to prune cleanly on reinstall."""
+    roots: dict[str, Path] = {
+        "antigravity": base_home / ".gemini" / "config" / "plugins" / "omni3d-studio",
+        "claude": base_home / ".claude",
+        "codex": base_home / ".codex",
+        "cursor": base_home / ".cursor",
+        "windsurf": base_home / ".codeium" / "windsurf",
+        "cline": base_home / ".cline",
+        "opencode": base_home / ".config" / "opencode",
+        "workbuddy": base_home / ".workbuddy",
+    }
+    root = roots.get(harness)
+    if root is None:
+        return []
+    return [
+        root / "skills" / "omni3d-studio",
+        root / "skills" / "npr-anime",
+    ]
 
 
 def _format_toml_value(val: Any) -> str:
@@ -662,6 +680,7 @@ def install_harnesses(
 
     planned_actions: list[dict[str, str]] = []
     written_files: list[str] = []
+    pruned_files: list[str] = []
     patched_files: list[str] = []
 
     mcp_std = _mcp_server_entry(src_root, py_exe)
@@ -669,6 +688,43 @@ def install_harnesses(
 
     for harness in selected:
         owned, patches = _build_harness_plan(harness, base_home, src_root, py_exe)
+        new_keys = {os.path.normcase(str(tp)) for tp, _ in owned}
+
+        # Prune stale previously-owned files for this harness no longer in the active plan
+        stale_keys = [
+            k for k, rec in list(files_by_path.items())
+            if rec.get("harness") == harness and k not in new_keys
+        ]
+        for sk in stale_keys:
+            stale_p = Path(str(files_by_path[sk]["path"]))
+            planned_actions.append({"action": "prune_stale", "harness": harness, "path": str(stale_p)})
+            if dry_run:
+                continue
+            if stale_p.is_file():
+                stale_p.unlink(missing_ok=True)
+                _prune_empty_parents(stale_p, base_home)
+                pruned_files.append(str(stale_p))
+            files_by_path.pop(sk, None)
+
+        # Also clean known legacy pre-consolidation skill dirs (e.g. skills/omni3d-studio, skills/npr-anime)
+        for legacy_dir in _legacy_superseded_paths(harness, base_home):
+            if legacy_dir.exists():
+                for lp in sorted(legacy_dir.rglob("*"), reverse=True):
+                    if lp.is_file() and os.path.normcase(str(lp)) not in new_keys:
+                        planned_actions.append({"action": "prune_legacy", "harness": harness, "path": str(lp)})
+                        if not dry_run:
+                            lp.unlink(missing_ok=True)
+                            pruned_files.append(str(lp))
+                    elif lp.is_dir() and not dry_run:
+                        try:
+                            lp.rmdir()
+                        except OSError:
+                            pass
+                if not dry_run:
+                    try:
+                        legacy_dir.rmdir()
+                    except OSError:
+                        pass
 
         for target_path, content in owned:
             planned_actions.append({"action": "write", "harness": harness, "path": str(target_path)})
@@ -742,6 +798,7 @@ def install_harnesses(
         "planned_count": len(planned_actions),
         "planned_actions": planned_actions,
         "written_files": written_files,
+        "pruned_files": pruned_files,
         "patched_configs": patched_files,
     }
 

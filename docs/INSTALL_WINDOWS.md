@@ -78,16 +78,13 @@ o3d setup --software core,lookdev --software-only --dry-run
 o3d setup --software core --software-only
 
 # Individual desktop apps
-o3d setup --software freecad --software-only     # Parametric CAD (D6)
 o3d setup --software godot --software-only       # MIT Real-Time 3D Engine (D7)
-o3d setup --software natron --software-only      # 32-bit Multi-Layer OpenEXR Compositor
 ```
 
 ### B. Portable GitHub Tools (Extracted into `<O3D_HOME>\tools\`, Zero Registry Pollution)
 
 ```powershell
-o3d setup --software gltfpack,rhubarb --software-only
-o3d setup --software material_maker,instant_meshes,brush --software-only
+o3d setup --software gltfpack,rhubarb,brush --software-only
 ```
 
 ### C. Python 3D Engine Packages (Installed into `<O3D_HOME>\venv`)

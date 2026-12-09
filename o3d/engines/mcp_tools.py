@@ -40,15 +40,17 @@ def register_mcp_tools(server: Any) -> None:
 
     @server.tool(
         name="o3d_route_task",
-        description="Automatically select the optimal 3D engine(s) and multi-stage pipeline for a task based on domain strengths, live availability, and VRAM budget (avoids defaulting blindly to Blender).",
+        description="Select optimal 3D engine(s), enrich 5-element engineering brief, and emit context-matched active_pitfalls.",
     )
     def o3d_route_task(
         prompt: str,
         domain: str | None = None,
+        tier: str = "pro",
+        enrich: bool = True,
         prefer_open_source: bool = False,
         out_json: str | None = None,
     ) -> dict[str, Any]:
-        return route_task(prompt, domain=domain, prefer_open_source=prefer_open_source, out_json=out_json)
+        return route_task(prompt, domain=domain, tier=tier, enrich=enrich, prefer_open_source=prefer_open_source, out_json=out_json)
 
     @server.tool(
         name="o3d_mitsuba_render",
@@ -161,7 +163,7 @@ def register_mcp_tools(server: Any) -> None:
 
     @server.tool(
         name="o3d_exec_engine_script",
-        description="Execute any custom Agent-authored Python/ExtendScript(.jsx)/GDScript inside Blender, Houdini (hython), UE5 (UnrealEditor-Cmd), After Effects, Godot 4, PyChrono, Genesis, Mitsuba 3, MuJoCo 4, PyMeshLab, Open3D, Build123d, or pycolmap with structured JSON receipt.",
+        description="Execute custom Python/ExtendScript(.jsx)/GDScript inside Blender, Houdini, UE5, After Effects, Godot, PyChrono, Genesis, libuipc, FlowHMR, ACE-Step, Mitsuba, MuJoCo, PyMeshLab, Open3D, Build123d, or pycolmap.",
     )
     def o3d_exec_engine_script(
         engine: str,
@@ -169,6 +171,8 @@ def register_mcp_tools(server: Any) -> None:
         params: dict[str, Any] | None = None,
         uproject: str | None = None,
         render_offscreen: bool = False,
+        blend_path: str | None = None,
+        silent_ecores: int = 4,
     ) -> dict[str, Any]:
         return exec_engine_script(
             engine,
@@ -176,6 +180,8 @@ def register_mcp_tools(server: Any) -> None:
             params=params,
             uproject=uproject,
             render_offscreen=render_offscreen,
+            blend_path=blend_path,
+            silent_ecores=silent_ecores,
         )
 
     @server.tool(
@@ -219,7 +225,7 @@ def register_mcp_tools(server: Any) -> None:
 
     @server.tool(
         name="o3d_plan_production",
-        description="Decompose a complex multi-domain 3D brief into a validated multi-stage multi-engine DAG (Hub fetch, AI-3D, PyMeshLab, Material Maker, Houdini VFX, Blender/UE5/Mitsuba assembly & render, audit gate).",
+        description="Decompose a complex multi-domain 3D brief into a validated multi-stage multi-engine DAG (Hub fetch, AI-3D, PyMeshLab, Photo-to-PBR, Houdini VFX, Blender/UE5/Mitsuba/AE assembly & audit gate).",
     )
     def o3d_plan_production(
         prompt: str,
@@ -231,7 +237,7 @@ def register_mcp_tools(server: Any) -> None:
 
     @server.tool(
         name="o3d_run_expert_recipe",
-        description="Run a built-in expert script recipe (houdini_voronoi_rbd, houdini_terrain_heightfield, houdini_vellum_cloth, mitsuba_glass_caustics, ue5_lumen_pbr_showcase, ae_cinema_hud_finishing).",
+        description="List or run built-in expert script recipes (houdini_hero_shatter, houdini_pyro_substep_vdb, houdini_viscous_flip_fluid, houdini_terrain_heightfield, houdini_vellum_cloth, mitsuba_glass_caustics, ue5_lumen_pbr_showcase, ae_cinema_hud_finishing, ae_anime_satsuei_multipass, blender_popreq_vrm_npr).",
     )
     def o3d_run_expert_recipe(
         recipe_id: str,

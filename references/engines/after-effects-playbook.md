@@ -28,18 +28,18 @@ When After Effects is not installed, `o3d engines status` reports `status: "not_
 # Probe installed AE version & notable optical/glow plugins
 o3d engines run after_effects --op probe --json
 
-# Assemble a 32-bit float .aep with optical glow, HUD reticle & title, then render via aerender
+# Assemble a 32-bit float .aep with optical glow, HUD reticle & title, then export lossless TIFF sequence (VP-21!)
 o3d engines run after_effects --op build_and_render \
   --input ./work/frames_graded/frame_0001.png \
   --audio ./work/master.wav \
   --aep ./work/ae/finishing.aep \
-  --out ./deliverables/final_ae_finish.mov \
+  --out ./deliverables/frames/ae_[####].tif \
   --title "CYBER BADLANDS" --hud "O3D // 24FPS // 32BPC" --json
 
-# Headlessly render any existing .aep composition directly via aerender
+# Headlessly render any existing .aep composition directly via aerender (lossless TIFF -> FFmpeg BT.709 H.264)
 o3d engines run after_effects --op aerender \
   --aep ./work/ae/finishing.aep --comp O3D_Main_Finishing \
-  --start-frame 1 --end-frame 240 --out ./deliverables/out.mov --json
+  --start-frame 1 --end-frame 240 --out ./deliverables/frames/out_[####].tif --json
 
 # Execute any custom Agent-authored ExtendScript (.jsx)
 o3d engines exec after_effects --script ./work/custom_hud.jsx --params '{"title":"SHOT 01"}' --json
@@ -72,3 +72,22 @@ After Effects ExtendScript runs an **ECMAScript 3** engine. Custom `.jsx` script
 4. **Locale-Safe Render Queue Templates & Clean Breakdown Wipes**:
    - Apply Chinese + English template fallbacks (`["最佳设置", "Best Settings"]` and `["带有 Alpha 的 TIFF 序列 ", "TIFF Sequence with Alpha"]`), and decode `aerender` stdout with UTF-8 → GBK fallback on Chinese Windows.
    - For VFX breakdown / before-after wipes, prefer a **clean, zero-glow `2px` matte silver-white hairline divider (`50–60%` opacity)** over thick glowing neon laser bars, and inspect 4–6 rendered keyframes via `read_file` before committing to full-sequence `aerender`.
+5. **Color-Exact Output & Disk-Cache Guards (Verified on AE 2026 `26.5.x`)**:
+   - **Never output QuickTime ProRes (`.mov` / `"高品质"`) directly from an unmanaged 32-bit linear comp (`workingSpace == "None"` + `linearizeWorkingSpace = true`)**: QuickTime ProRes can encode unmanaged linear gamma (`+1.5 stops` milky shadow washout when transcoded by FFmpeg!). Always render via `aerender` to **lossless TIFF sequences** (`["带有 Alpha 的 TIFF 序列 ", "TIFF Sequence with Alpha"]`), then encode final `CRF 14` H.264 with explicit `BT.709` color flags in FFmpeg and reclaim temp TIFFs.
+   - **Mandatory Disk-Cache Purge on Overwritten Matte/Frame Sequences**: AE 2026's persistent Disk Cache (`D:\AE_Cache` / `%LOCALAPPDATA%`) silently serves stale frames (`0 s/frame`) when overwritten PNG sequences keep the same filename. Always call `try { app.purge(PurgeTarget.ALL_CACHES); } catch (e) {}` in ExtendScript AND/OR stage re-exported matte sequences into a fresh versioned folder (`cut05_clean/`).
+
+## 5. Multi-Pass 3D Anime Satsuei (撮影処理) Pipeline (`MaskRGB` + `DepthMist`)
+
+Never grade a stylized anime or highlight-rich shot by cranking global contrast/saturation or flat full-frame glow over a single 8-bit PNG — bright props (soda cans, vending bottles, emissive displays) immediately blow out and lose tactile polish. Instead, run the 2-step multi-pass Satsuei bridge:
+
+1. **Export Lightweight 3D Semantic Mattes (`bridges/blender/export_satsuei_mattes.py`, ~0.25 s/frame @ 8 TAA)**:
+   - **`mask_####.png` (`MaskRGB`)**: `R` = Hero character (hair/face/clothing), `G` = Highlight-protected props (cans/bottles/labels), `B` = Practical lights, sparkles, bokeh, illuminated windows & glowing sky.
+   - **Mandatory Occluder Exclusion (`VP-21`)**: Hide all translucent billboard planes, mist cards, light cones, showcase glass panes, and shadow cards (`BG_ValleyCityMist`, `Hero_SodiumBeam`, `VM_ShowcaseGlass`, `Cut2_SodiumAtmosphere_*`) so they never render as solid-black rectangles punching holes into the Blue sky matte; assign surface droplets/beads to `G` alongside their parent prop.
+   - Optional 16-bit **`mist_####.png` (`DepthMist`)** for true 3D atmospheric aerial perspective on wide overlook shots.
+2. **Assemble 32-Bit Linear Multi-Pass Comp (`ae_finishing_bridge.jsx` with `mask_rgb_path` / `op="assemble_satsuei_multipass"`)**:
+   - **`O3D_Protect_HighlightGrade` (`G` Track Matte via `ADBE Shift Channels`)**: Surgical `ADBE Lumetri` highlight recovery (`Highlights -22..-34`, `Whites -12..-18`, micro-sharpen) keeping bright props crisp and zero-overexposed.
+   - **`O3D_Hero_ColorSculpt` (`R` Track Matte)**: Independent porcelain skin warmth & hair sheen without touching sky or props.
+   - **`O3D_LightsSky_DeepGlow_3Tier` (`B` `ADBE Set Matte3`, `SCREEN`)**: Controlled 3-tier exponential `ADBE Glo2` cascade (`Tier 1: Composite Original = 3 [None]` at `thresh 175–192`; `Tier 2/3: Composite Original = 2` at `0.58× / 0.36×` threshold, `intensity <= 0.24/0.16` -> prevents multiplicative white blowout on train windows or fizz splashes).
+   - **`O3D_Volumetric_LightRays` (`CC Light Rays` / keyframed `CC Light Burst 2.5`)**: Place sunset/lamp ray origins **off-screen** (e.g., `[2080, 1080]` or `[740, -60]`) so no fake bright white sun dot appears inside the frame.
+   - **`O3D_Hero_Backlit_LightWrap` (True Anime `パラ`)**: Invert `R` matte via `Set Matte3`, blur background `18–26 px` (`ADBE Gaussian Blur 2`), and clip back to `R` Track Matte in `SCREEN` (`16–26%` opacity) so real sunset clouds/vending glow wrap organically over hair strands.
+   - **Color-Temperature Harmony (No Crude Contrast Smash)**: Use `ADBE Color Balance 2` (`Preserve Luminosity = 1`) for sapphire shadows vs champagne highlights, keeping `Lumetri Contrast <= +4`.

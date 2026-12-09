@@ -391,4 +391,61 @@ def register_cli(subparsers: Any) -> argparse.ArgumentParser:
     p_aud.add_argument("--json", action="store_true")
     p_aud.set_defaults(func=_cmd_audit)
 
+    def _cmd_bgm(args: argparse.Namespace) -> int:
+        from o3d.audio.bgm import generate_acestep_bgm
+
+        res = generate_acestep_bgm(
+            args.prompt,
+            args.out,
+            duration_s=args.duration,
+            bpm=args.bpm,
+            lyrics=args.lyrics,
+            offload_to_cpu=not args.no_offload,
+            seed=args.seed,
+            dry_run=bool(args.dry_run),
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+
+    def _cmd_beat_align(args: argparse.Namespace) -> int:
+        from o3d.audio.bgm import align_events_to_bpm, detect_bgm_drop_and_beats
+
+        if args.analyze_wav:
+            res = detect_bgm_drop_and_beats(args.analyze_wav, bpm_hint=args.bpm)
+        else:
+            ev_list = [float(x) for x in args.events.split(",") if x.strip()]
+            res = align_events_to_bpm(
+                ev_list,
+                float(args.bpm) if args.bpm is not None else 80.0,
+                beat_offset_s=args.offset,
+                subdivision=args.subdivision,
+                max_shift_s=args.max_shift,
+                lead_ms=args.lead_ms,
+            )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+
+    p_bgm = sub.add_parser("bgm", help="On-demand local original BGM synthesis via ACE-Step-1.5 (with transformers compat patches)")
+    p_bgm.add_argument("prompt", help="Musical style/mood caption")
+    p_bgm.add_argument("--out", required=True, help="Output WAV path")
+    p_bgm.add_argument("--duration", type=float, default=30.0)
+    p_bgm.add_argument("--bpm", type=int, default=None)
+    p_bgm.add_argument("--lyrics", default="[Instrumental]")
+    p_bgm.add_argument("--no-offload", action="store_true")
+    p_bgm.add_argument("--seed", type=int, default=42)
+    p_bgm.add_argument("--dry-run", action="store_true")
+    p_bgm.add_argument("--json", action="store_true")
+    p_bgm.set_defaults(func=_cmd_bgm)
+
+    p_ba = sub.add_parser("beat-align", help="Snap SFX/footstep/cut timestamps to a BPM beat grid or detect BGM drop")
+    p_ba.add_argument("--events", default="", help="Comma-separated event times in seconds (e.g. '0.4,1.15,1.9')")
+    p_ba.add_argument("--bpm", type=float, default=None, help="Target BPM (auto-estimated when --analyze-wav is used without --bpm)")
+    p_ba.add_argument("--offset", type=float, default=0.0)
+    p_ba.add_argument("--subdivision", type=float, default=1.0)
+    p_ba.add_argument("--max-shift", type=float, default=0.35)
+    p_ba.add_argument("--lead-ms", type=float, default=0.0)
+    p_ba.add_argument("--analyze-wav", default=None, help="Optional BGM WAV to detect drop time and BPM")
+    p_ba.add_argument("--json", action="store_true")
+    p_ba.set_defaults(func=_cmd_beat_align)
+
     return parser

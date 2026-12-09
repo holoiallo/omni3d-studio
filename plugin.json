@@ -1,15 +1,14 @@
 {
   "name": "omni3d-studio",
   "displayName": "Omni3D Studio",
-  "version": "0.1.0",
-  "description": "Cross-harness, hardware-decoupled, MIT-licensed 3D Agent Skill suite covering D1-D7 3D production pipelines, Zero-Touch 10-stage orchestration, o3d CLI, omni3d-mcp server, and /chiaki bridge.",
+  "version": "0.2.0",
+  "description": "All-in-one cross-harness, hardware-decoupled, MIT-licensed 3D Agent Skill suite (`/omni3d`) covering D1-D7 multi-engine production, empirical NPR/Anime mocap & 3-tier physics (FlowHMR + libuipc CUDA), AE 32-bit Multi-Pass Satsuei, o3d CLI, omni3d-mcp server, and /chiaki bridge.",
   "license": "MIT",
   "skills": [
-    "SKILL.md",
-    "commands/omni3d/SKILL.md"
+    "skills/omni3d/SKILL.md"
   ],
   "commands": [
-    "commands/omni3d/SKILL.md"
+    "skills/omni3d/SKILL.md"
   ],
   "agents": [
     "agents/o3d-foundry.md",

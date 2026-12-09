@@ -39,7 +39,7 @@ _CAPABILITY_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     (
         "parametric_cad",
-        ("cad", "step", "stl", "3d print", "3d打印", "printable", "gear", "bolt", "enclosure", "bracket", "phone stand", "mount", "tolerance", "brep", "build123d", "freecad", "参数化", "工业零件", "齿轮", "外壳", "机械零件", "手机支架", "支架", "桌摆", "卡扣", "螺纹", "公差", "可打印"),
+        ("cad", "step", "stl", "3d print", "3d打印", "printable", "gear", "bolt", "enclosure", "bracket", "phone stand", "mount", "tolerance", "brep", "build123d", "参数化", "工业零件", "齿轮", "外壳", "机械零件", "手机支架", "支架", "桌摆", "卡扣", "螺纹", "公差", "可打印"),
     ),
     (
         "vehicle_dynamics_sim",
@@ -98,12 +98,36 @@ _CAPABILITY_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("thinksound", "v2a", "video to audio", "foley", "soundscape", "音效", "配音", "拟音", "声景"),
     ),
     (
+        "text_to_motion_3d",
+        ("text to motion", "text-to-motion", "t2m", "hymotion", "hy-motion", "spin kick", "backflip", "360 spin", "文生动作", "旋风踢", "空翻", "转身踢"),
+    ),
+    (
+        "video_to_mocap_55j",
+        ("video to mocap", "video mocap", "flowhmr", "sam 3d body", "gvhmr", "smpl-x", "smplx", "smpler-x", "finger mocap", "peace sign", "wave hand", "视频动捕", "手指动捕", "手势动捕", "比耶", "挥手"),
+    ),
+    (
+        "ipc_hair_contact",
+        ("libuipc", "ipc hair", "hair tuck", "tuck hair", "behind ear", "hair collision", "撩发", "拨发", "撩头发", "毛发碰撞", "发丝碰撞"),
+    ),
+    (
+        "bgm_music_gen",
+        ("ace-step", "acestep", "bgm", "background music", "soundtrack", "配乐", "背景音乐", "作曲"),
+    ),
+    (
+        "anime_facial_mocap",
+        ("facial mocap", "face mocap", "anime expression", "blendshape", "shape key", "micro-expression", "wink", "面部动捕", "表情动捕", "角色表情", "微表情", "眨眼"),
+    ),
+    (
         "character_lipsync_rig",
         ("rig", "rigging", "bvh", "mocap", "骨骼", "绑骨", "动捕", "角色动画"),
     ),
     (
         "grease_pencil_npr",
-        ("grease pencil", "npr", "cel-shaded", "toon", "anime", "赛璐璐", "三渲二", "卡通渲染", "蜡笔"),
+        ("grease pencil", "npr", "cel-shaded", "toon", "anime", "二次元", "动漫", "日漫", "赛璐璐", "三渲二", "卡通渲染", "蜡笔"),
+    ),
+    (
+        "anime_face_sdf",
+        ("face sdf", "sdf shadow", "shadowthresholdmap", "动漫面部阴影", "面部sdf", "阈值阴影图"),
     ),
     (
         "mograph_hud_titles",
@@ -128,11 +152,11 @@ _DOMAIN_PREFERRED_ORDER: dict[str, tuple[str, ...]] = {
 
 # Domain-default supporting tools paired alongside the primary engine.
 _DOMAIN_SUPPORT_MAP: dict[str, tuple[str, ...]] = {
-    "D1": ("pbr_extractor", "thinksound", "mitsuba", "after_effects"),
+    "D1": ("pbr_extractor", "thinksound", "ace_step", "mitsuba", "after_effects"),
     "D2": ("pymeshlab", "pbr_extractor", "gltfpack", "godot", "blender"),
-    "D3": ("hunyuan3d", "rhubarb", "pymeshlab", "thinksound"),
-    "D4": ("pychrono", "genesis", "mujoco", "pymeshlab", "thinksound", "blender", "after_effects"),
-    "D5": ("after_effects", "godot", "mitsuba", "thinksound"),
+    "D3": ("flowhmr", "hy_motion", "libuipc", "sdf_shadow", "gvhmr_smplx", "hunyuan3d", "rhubarb", "pymeshlab", "thinksound", "ace_step"),
+    "D4": ("pychrono", "genesis", "libuipc", "mujoco", "pymeshlab", "thinksound", "blender", "after_effects"),
+    "D5": ("flowhmr", "hy_motion", "libuipc", "sdf_shadow", "gvhmr_smplx", "after_effects", "godot", "mitsuba", "thinksound", "ace_step"),
     "D6": ("mujoco", "pychrono", "pymeshlab", "open3d"),
     "D7": ("pycolmap", "brush", "open3d", "gltfpack", "pymeshlab", "godot"),
 }
@@ -288,10 +312,10 @@ def detect_capabilities(prompt: str, domain: str) -> list[str]:
     if not caps:
         fallback_by_domain = {
             "D1": ["spectral_path_tracing", "realtime_aaa_cinematic", "generalist_dcc_render"],
-            "D2": ["ai3d_mesh_gen", "mesh_repair_remesh", "procedural_pbr"],
+            "D2": ["ai3d_mesh_gen", "mesh_repair_remesh", "photo_to_pbr"],
             "D3": ["character_lipsync_rig", "generalist_dcc_render"],
             "D4": ["vfx_pyro_fluid_rbd", "physics_robotics_sim"],
-            "D5": ["grease_pencil_npr", "realtime_lightweight", "procedural_pbr"],
+            "D5": ["grease_pencil_npr", "realtime_lightweight", "photo_to_pbr"],
             "D6": ["parametric_cad", "physics_robotics_sim"],
             "D7": ["sfm_photogrammetry", "gs3d_training", "pointcloud_tsdf"],
         }
@@ -358,7 +382,6 @@ def _build_engine_division_table(
             "build123d": ["deliverables/*.step", "deliverables/*.stl"],
             "pymeshlab": ["work/meshes/*_clean.obj or *_retopo.obj (non_manifold_edges==0)"],
             "hunyuan3d": ["work/ai3d/*_raw.glb"],
-            "material_maker": ["work/textures/*_albedo.png", "work/textures/*_normal.png"],
             "pbr_extractor": ["work/textures/*_normal.png", "work/textures/*_roughness.png"],
             "mujoco": ["work/physics/mujoco_sim.json"],
             "pycolmap": ["work/sfm/sparse/"],
@@ -366,7 +389,11 @@ def _build_engine_division_table(
             "godot": ["work/godot_validation.json"],
             "mitsuba": ["deliverables/render_mitsuba.png"],
             "unreal": ["deliverables/ue5_mrq/"],
-            "after_effects": ["work/ae/finishing.aep", "deliverables/*_ae_finish.mov"],
+            "after_effects": ["work/ae/finishing.aep", "deliverables/frames/frame_[####].tif"],
+            "flowhmr": ["work/mocap/flowhmr_55j_so3.npz"],
+            "libuipc": ["work/physics/uipc_hair_traj.npz"],
+            "ace_step": ["work/audio/bgm_acestep.wav"],
+            "sdf_shadow": ["work/textures/face_sdf_16bit.png"],
             "blender": ["work/scene.blend", "deliverables/qa_plates/wireframe.png", "deliverables/qa_plates/uv_checker.png"],
         }
         return mapping.get(eid, [f"work/{eid}_artifacts/"])
@@ -430,6 +457,77 @@ def _build_engine_division_table(
     return rows
 
 
+def _detect_explicit_audio(prompt: str) -> bool:
+    """Return True only when the user explicitly requests sound/SFX/BGM and did not ask for silent output."""
+    low_p = (prompt or "").lower()
+    explicit_silent = any(
+        _matches_cue(low_p, k)
+        for k in ("silent", "-an", "no audio", "mute", "静音", "无声", "不要音频", "不要生音频", "不加音频")
+    )
+    if explicit_silent:
+        return False
+    return any(
+        _matches_cue(low_p, k)
+        for k in ("audio", "sfx", "foley", "sound", "music", "bgm", "voice", "lufs", "音效", "配乐", "配音", "声音", "拟音", "声景")
+    )
+
+
+def _select_active_pitfalls(
+    *,
+    domain: str,
+    shot_scales: list[str],
+    req_caps: list[str],
+    engines_selected: list[str],
+    is_video: bool,
+    explicit_audio: bool,
+    tier: str,
+    prompt: str,
+) -> list[dict[str, str]]:
+    """Return 3-6 context-matched VP/EP rules so agents avoid loading the entire 40KB pitfall playbook."""
+    pitfalls: list[dict[str, str]] = []
+    low = (prompt or "").lower()
+
+    def _add(pid: str, rule: str) -> None:
+        if len(pitfalls) < 6 and all(p["id"] != pid for p in pitfalls):
+            pitfalls.append({"id": pid, "rule": rule})
+
+    if "after_effects" in engines_selected or "ae_compositing_finishing" in req_caps or "mograph_hud_titles" in req_caps:
+        _add("VP-21", "AE 32-bit linear comps MUST export lossless TIFF sequences (never ProRes .mov) -> FFmpeg explicit BT.709; purge ALL_CACHES; hide translucent billboards in MaskRGB; place CC Light Rays off-screen.")
+        _add("VP-20", "Keep AE Exposure Offset=0.0 (use Gamma/Lumetri Shadows), Grain Viewing Mode=3 (Final Output), and ADBE Glo2 thresholds 174-238.")
+
+    if domain in ("D3", "D5") or "grease_pencil_npr" in req_caps or "ipc_hair_contact" in req_caps:
+        _add("NPR-01", "Keyframe world-space arm.location (VRoid use_connect blocks local Hips), use Popreq 2s stepped face/body holds, and enforce libuipc Tier 3B hair p99.5_accel <= 2.2 mm/f^2 when hair contacts hand/ear.")
+
+    if "macro_closeup" in shot_scales or "organic_character_deformable" in shot_scales:
+        _add("VP-13", "Hero macro/deformable faces require bound UV/UDIM maps (no Object-Z hard cut), 4-part eyeball with wet Tear Meniscus + catchlight, and backlit thin-skin ear SSS.")
+
+    if domain == "D4" or "vfx_pyro_fluid_rbd" in req_caps or "pop_particles" in req_caps:
+        _add("EP-09", "Bake Houdini OBJ +90 deg X rotation, drive Cycles motion blur via _compat.add_velocity_deform_motion_blur, enable GPU OIDN with --silent-ecores 4, and persist --out-json receipts.")
+        _add("VP-16", "Verify continuous FLIP stream surfaces, non-empty VFX AOVs (active_pixel_pct >= 0.05%), and zero 4-frame duplicate VDB runs.")
+
+    if domain == "D6" or "parametric_cad" in req_caps:
+        _add("VP-09", "Build123d BREP STEP & manifold3d STL must have non_manifold_edges == 0 with clean boolean wall clearance.")
+
+    if "wide_env" in shot_scales or "heightfield_terrain" in req_caps:
+        _add("VP-14", "Root CC0 botanical assets into eroded terrain with explicit GeometryNodeRotateInstances Pivot Point (ban 5-triangle-card trees).")
+
+    if "spectral_path_tracing" in req_caps or any(k in low for k in ("glass", "crystal", "caustic", "玻璃", "水晶", "焦散")):
+        _add("VP-06", "Run 4-frame `o3d audit --temporal` before committing full refractive/dispersion sequences to prevent rainbow speckle flicker.")
+
+    if explicit_audio:
+        _add("EP-03", "Requested audio MUST use auditioned real CC0 / V2A stems (real_sample_ratio >= 0.5) mastered to -14.0 LUFS / peak <= -0.2 dBFS and verified via `o3d audit --audio`.")
+    elif is_video:
+        _add("EP-03", "Audio is on-demand: deliver clean silent (-an) MP4 unless the user requested sound/SFX/music.")
+
+    if tier == "ultra" or "exr" in low:
+        _add("EP-06", "Mute CompositorNodeOutputFile when saving .blend for audit, and verify EXRs with `o3d audit --exr --match-image --require-camera`.")
+
+    if tier != "lite":
+        _add("EP-08", "Consume every generated upstream artifact in the final assembly script (verified via `o3d audit --route-json --artifact-manifest`) and hard-stop on primary engine failure.")
+
+    return pitfalls
+
+
 def enrich_prompt_to_brief(
     prompt: str,
     *,
@@ -438,6 +536,7 @@ def enrich_prompt_to_brief(
     prefer_open_source: bool = False,
     vram_gb: float | None = None,
     engines_probe: dict[str, dict[str, Any]] | None = None,
+    precomputed_route: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Layer-2 Prompt Enricher: expand colloquial user requests into a 5-Element Engineering Brief.
 
@@ -458,6 +557,7 @@ def enrich_prompt_to_brief(
     shot_scales = detect_shot_scales(prompt)
     req_caps = detect_capabilities(prompt, resolved_domain)
     is_video = _is_video_or_animation_prompt(prompt)
+    explicit_audio = _detect_explicit_audio(prompt)
 
     # Implicit craft & physics anchors (strictly bound to user intent + quota tier)
     craft_anchors: list[str] = []
@@ -487,8 +587,15 @@ def enrich_prompt_to_brief(
     if not craft_anchors:
         craft_anchors.append(f"Clean {resolved_domain} multi-engine look-dev with verified topology and physical lighting")
 
+    is_npr_flat = resolved_domain == "D5" or "grease_pencil_npr" in req_caps
+    color_std_line = (
+        "Color pipeline: Standard view transform (flat-illustration anime NPR — never AgX desaturation)"
+        if is_npr_flat
+        else "Color pipeline: ACEScg linear working space -> AgX view transform"
+    )
+    color_std_short = "Standard(NPR)" if is_npr_flat else "ACEScg/AgX"
     material_color_standards: list[str] = [
-        "Color pipeline: ACEScg linear working space -> AgX view transform",
+        color_std_line,
         "Geometry hygiene: non_manifold_edges == 0 on hero meshes (PyMeshLab/manifold3d verified)",
         "PBR physical safe ranges (no #FF00FF missing textures, no clipping > 1.5%)",
     ]
@@ -500,9 +607,14 @@ def enrich_prompt_to_brief(
         "Audit gate: o3d audit scene + upstream artifact consumption check + read-only o3d-supervisor sign-off",
     ]
     if is_video:
-        deliverable_standards.append(
-            "Video audio standard: auditioned external CC0 spatial Foley mastered to -14.0 LUFS / peak <= -0.2 dBFS (ban silent MP4)"
-        )
+        if explicit_audio:
+            deliverable_standards.append(
+                "Video audio standard: auditioned external CC0 / V2A spatial Foley mastered to -14.0 LUFS / peak <= -0.2 dBFS"
+            )
+        else:
+            deliverable_standards.append(
+                "Video audio standard: on-demand only — deliver clean silent (-an) MP4 unless audio/SFX/music is requested"
+            )
     if norm_tier == "ultra" or "exr" in (prompt or "").lower():
         deliverable_standards.append("Multi-Layer OpenEXR 2.0 AOVs verified via o3d audit --exr --match-image --require-camera")
     elif norm_tier == "lite":
@@ -513,7 +625,7 @@ def enrich_prompt_to_brief(
     if len((prompt or "").strip()) < 6:
         ambiguities.append("Prompt is very short; target subject and deliverable format (still vs video vs CAD) are ambiguous.")
 
-    routed = route_task(
+    routed = precomputed_route if precomputed_route is not None else route_task(
         prompt,
         domain=resolved_domain,
         prefer_open_source=prefer_open_source,
@@ -542,8 +654,8 @@ def enrich_prompt_to_brief(
     summary_lines = [
         f"[工程化补全 | {resolved_domain} · {norm_tier.upper()}] 景别={', '.join(shot_scales)} | 核心工艺={craft_anchors[0]}",
         f"[锁定引擎分工] {eng_chain}（主引擎异常硬停确认，辅助工具允许记录原因后降级）",
-        f"[交付与验收底线] ACEScg/AgX + 水密零非流形 + wireframe/uv_checker 工程图"
-        + (" + -14.0 LUFS 真实CC0音效" if is_video else "")
+        f"[交付与验收底线] {color_std_short} + 水密零非流形 + wireframe/uv_checker 工程图"
+        + (" + -14.0 LUFS 真实CC0/V2A音效" if (is_video and explicit_audio) else (" + 静音直出(-an，按需配音)" if is_video else ""))
         + (f" | 注意: {_compact_note(smoke_warns[0])}" if smoke_warns else (f" | 许可边界: {_compact_note(lic_notes[0])}" if lic_notes else "")),
     ]
 
@@ -553,6 +665,7 @@ def enrich_prompt_to_brief(
         "tier": norm_tier,
         "shot_scales": shot_scales,
         "is_video_or_animation": is_video,
+        "audio_requested": explicit_audio,
         "implicit_craft_and_physics": craft_anchors,
         "material_and_color_standards": material_color_standards,
         "deliverable_and_qa_standards": deliverable_standards,
@@ -562,8 +675,8 @@ def enrich_prompt_to_brief(
         f"{prompt.strip()} | "
         f"[Domain={resolved_domain}; Tier={norm_tier}; Scales={','.join(shot_scales)}; "
         f"Craft={'; '.join(craft_anchors[:2])}; "
-        f"Standards=ACEScg->AgX, non_manifold=0, wireframe+uv_checker"
-        + (", -14.0 LUFS CC0 audio" if is_video else "")
+        f"Standards={color_std_short}, non_manifold=0, wireframe+uv_checker"
+        + (", -14.0 LUFS CC0/V2A audio" if (is_video and explicit_audio) else (", on-demand silent(-an)" if is_video else ""))
         + "]"
     )
 
@@ -719,10 +832,16 @@ def route_task(
         recommended_upgrade = disqualified[0]
 
     # Pick installed & smoke-healthy supporting tools for full-pipeline handoff
+    explicit_audio = _detect_explicit_audio(prompt)
     supporting: list[dict[str, Any]] = []
     seen = {primary["engine"]} if primary else set()
     for sup_id in _DOMAIN_SUPPORT_MAP.get(resolved_domain, ()):
         if sup_id in seen:
+            continue
+        # On-demand audio contract: skip audio-only engines when the user did not request audio/SFX/BGM
+        if sup_id in ("thinksound", "ace_step") and not explicit_audio and not any(
+            c in req_caps for c in ("video_to_audio_foley", "bgm_music_gen")
+        ):
             continue
         s_info = probe.get(sup_id, {})
         if s_info.get("installed") and s_info.get("status") != "smoke_failed" and s_info.get("usable", True):
@@ -758,10 +877,24 @@ def route_task(
         probe=probe,
         tier=(tier or "pro").strip().lower(),
     )
+    is_video = _is_video_or_animation_prompt(prompt)
+    norm_tier_route = (tier or "pro").strip().lower()
+    selected_engines = ([primary["engine"]] if primary else []) + [s["engine"] for s in supporting]
+    active_pitfalls = _select_active_pitfalls(
+        domain=resolved_domain,
+        shot_scales=shot_scales,
+        req_caps=req_caps,
+        engines_selected=selected_engines,
+        is_video=is_video,
+        explicit_audio=explicit_audio,
+        tier=norm_tier_route,
+        prompt=prompt,
+    )
     audio_policy = {
-        "required_for_video_deliverables": True,
+        "mode": "on_demand",
+        "required_for_video_deliverables": explicit_audio,
         "preferred_free_sfx_providers": ["openverse_audio", "cc0_sfx", "audio", "local"],
-        "mandatory_workflow": [
+        "on_demand_workflow": [
             "o3d audio plan \"<brief>\" --out ./work/audio_cue_sheet.json --json",
             "o3d audio mix --cue-sheet ./work/audio_cue_sheet.json --out ./work/master.wav --json",
             "o3d audio mux --video ./work/render.mp4 --audio ./work/master.wav --out ./work/final.mp4 --json",
@@ -770,7 +903,6 @@ def route_task(
         "target_lufs": -14.0,
         "min_real_sample_ratio": 0.5,
         "forbidden_shortcuts": [
-            "silent_mp4_video_delivery",
             "pure_sine_wave_and_white_noise_only_foley",
         ],
     }
@@ -779,10 +911,11 @@ def route_task(
         "ok": primary is not None,
         "prompt": prompt,
         "domain": resolved_domain,
-        "tier": (tier or "pro").strip().lower(),
+        "tier": norm_tier_route,
         "vram_gb": vram_gb,
         "shot_scales": shot_scales,
         "asset_sourcing_policy": asset_sourcing_policy,
+        "active_pitfalls": active_pitfalls,
         "audio_policy": audio_policy,
         "required_capabilities": req_caps,
         "primary_engine": primary,
@@ -798,6 +931,13 @@ def route_task(
         "disqualified_candidates": disqualified[:6],
     }
 
+    if resolved_domain in ("D3", "D5") or any(
+        c in req_caps for c in ("text_to_motion_3d", "video_to_mocap_55j", "anime_facial_mocap", "character_lipsync_rig", "grease_pencil_npr", "ipc_hair_contact")
+    ):
+        from o3d.npr.character_router import route_npr_character_shot
+
+        result["npr_character_routing"] = route_npr_character_shot(prompt)
+
     if enrich:
         enriched = enrich_prompt_to_brief(
             prompt,
@@ -806,6 +946,7 @@ def route_task(
             prefer_open_source=prefer_open_source,
             vram_gb=vram_gb,
             engines_probe=probe,
+            precomputed_route=result,
         )
         result["enriched_prompt"] = enriched["enriched_prompt"]
         result["five_element_brief"] = enriched["five_element_brief"]
@@ -832,9 +973,7 @@ def _build_pipeline_steps(domain: str, primary: str, supporting: list[str]) -> l
         if "pymeshlab" in supporting:
             steps.append({"stage": "mesh_hygiene", "engine": "pymeshlab", "action": "Isotropic remesh / watertight repair / quadric decimation"})
         if "pbr_extractor" in supporting:
-            steps.append({"stage": "pbr_materials", "engine": "pbr_extractor", "action": "Generate tileable 2K/4K PBR maps headlessly"})
-        elif "pbr_extractor" in supporting:
-            steps.append({"stage": "pbr_materials", "engine": "pbr_extractor", "action": "Extract Normal/Roughness/AO PBR maps"})
+            steps.append({"stage": "pbr_materials", "engine": "pbr_extractor", "action": "Extract tileable 2K/4K Normal/Roughness/AO PBR maps headlessly"})
         if "godot" in supporting:
             steps.append({"stage": "realtime_check", "engine": "godot", "action": "Validate GLB import and real-time shading headlessly"})
     elif domain == "D7":
@@ -845,7 +984,7 @@ def _build_pipeline_steps(domain: str, primary: str, supporting: list[str]) -> l
         steps.append({"stage": "webgpu_showroom", "engine": "o3d.gs3d", "action": "Package offline WebGPU showroom and verify first-paint"})
     elif domain == "D4":
         steps.append({"stage": "simulation", "engine": primary, "action": "Run procedural/physics simulation (Houdini VDB/RBD or MuJoCo dynamics or Blender fallback)"})
-        steps.append({"stage": "render_comp", "engine": "blender" if primary != "houdini" else "houdini", "action": "Render EXR/AgX passes and mix -14.0 LUFS spatial Foley"})
+        steps.append({"stage": "render_comp", "engine": "blender" if primary != "houdini" else "houdini", "action": "Render EXR/AgX passes (plus optional -14.0 LUFS spatial Foley when requested)"})
     else:
         steps.append({"stage": "primary_production", "engine": primary, "action": f"Execute core {domain} scene/render stage with {primary}"})
         if supporting:

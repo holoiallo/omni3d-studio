@@ -33,11 +33,13 @@ def _env_slots(name: str, default: int, max_val: int = 2) -> int:
 
 LANE_ALIASES: dict[str, str] = {
     "web": "browser",
+    "ai3d": "gpu",
 }
 
 LANES: dict[str, dict[str, Any]] = {
     "blender": {"slots": _env_slots("O3D_BLENDER_SLOTS", 1, max_val=2), "min_free_gb": 4.0},
-    "ai3d": {"slots": _env_slots("O3D_AI3D_SLOTS", 1, max_val=2), "min_free_gb": 4.0},
+    "gpu": {"slots": _env_slots("O3D_GPU_SLOTS", _env_slots("O3D_AI3D_SLOTS", 1, max_val=2), max_val=2), "min_free_gb": 4.0},
+    "cpu": {"slots": _env_slots("O3D_CPU_SLOTS", 2, max_val=4), "min_free_gb": 2.0},
     "browser": {"slots": _env_slots("O3D_BROWSER_SLOTS", 1, max_val=2), "min_free_gb": 4.0},
 }
 

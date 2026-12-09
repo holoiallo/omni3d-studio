@@ -277,13 +277,209 @@
         return null;
     }
 
+    function _addShiftChannelAlpha(layer, chIdx) {
+        // chIdx: 2=Red, 3=Green, 4=Blue (verified on AE 2026 26.5.x)
+        var sc = layer.property("ADBE Effect Parade").addProperty("ADBE Shift Channels");
+        sc.property("ADBE Shift Channels-0001").setValue(chIdx);
+        sc.property("ADBE Shift Channels-0002").setValue(chIdx);
+        sc.property("ADBE Shift Channels-0003").setValue(chIdx);
+        sc.property("ADBE Shift Channels-0004").setValue(chIdx);
+        return sc;
+    }
+
+    function _applySatsueiMultiPassLayers(comp, footageItem, params, fps, width, height, duration, layersCreated, effectsApplied) {
+        // True 32-bit Multi-Pass Anime Satsuei (`MaskRGB`: R=Hero, G=Highlight-Protected Props, B=Lights/Sky + optional DepthMist)
+        var maskItem = _importFootage(params.mask_rgb_path, _isImageSequencePath(params.mask_rgb_path), fps);
+        var mHero = comp.layers.add(maskItem);
+        mHero.name = "O3D_Matte_R_Hero";
+        _addShiftChannelAlpha(mHero, 2);
+        mHero.enabled = false;
+
+        var mProtect = comp.layers.add(maskItem);
+        mProtect.name = "O3D_Matte_G_ProtectProps";
+        _addShiftChannelAlpha(mProtect, 3);
+        mProtect.enabled = false;
+
+        var mLights = comp.layers.add(maskItem);
+        mLights.name = "O3D_Matte_B_LightsSky";
+        _addShiftChannelAlpha(mLights, 4);
+        mLights.enabled = false;
+        layersCreated.push(mHero.name, mProtect.name, mLights.name);
+
+        // 1. Highlight-Protected Props/Drinks Layer (G-Matte isolated -> prevents blowout!)
+        if (footageItem && _hasEffect("ADBE Lumetri")) {
+            var lProt = comp.layers.add(footageItem);
+            lProt.name = "O3D_Protect_HighlightGrade";
+            var lumP = lProt.property("ADBE Effect Parade").addProperty("ADBE Lumetri");
+            try {
+                lumP.property("ADBE Lumetri-0011").setValue(Number(params.protect_exposure !== undefined ? params.protect_exposure : -0.10));
+                lumP.property("ADBE Lumetri-0013").setValue(Number(params.protect_highlights !== undefined ? params.protect_highlights : -28));
+                lumP.property("ADBE Lumetri-0015").setValue(Number(params.protect_whites !== undefined ? params.protect_whites : -14));
+                lumP.property("ADBE Lumetri-0029").setValue(Number(params.protect_sharpen !== undefined ? params.protect_sharpen : 18));
+            } catch (eLp) {}
+            try { lProt.setTrackMatte(mProtect, TrackMatteType.ALPHA); } catch (eTm1) {}
+            layersCreated.push(lProt.name);
+            effectsApplied.push("ADBE Lumetri");
+        }
+
+        // 2. Hero Character Sculpt Layer (R-Matte isolated)
+        if (footageItem && _hasEffect("ADBE Lumetri")) {
+            var lHero = comp.layers.add(footageItem);
+            lHero.name = "O3D_Hero_ColorSculpt";
+            var lumH = lHero.property("ADBE Effect Parade").addProperty("ADBE Lumetri");
+            try {
+                lumH.property("ADBE Lumetri-0007").setValue(Number(params.hero_temp || 4));
+                lumH.property("ADBE Lumetri-0013").setValue(Number(params.hero_highlights !== undefined ? params.hero_highlights : -8));
+                lumH.property("ADBE Lumetri-0030").setValue(Number(params.hero_vibrance || 4));
+            } catch (eLh) {}
+            try { lHero.setTrackMatte(mHero, TrackMatteType.ALPHA); } catch (eTm2) {}
+            layersCreated.push(lHero.name);
+        }
+
+        // 3. Optional 16-bit 3D DepthMist Aerial Perspective (strictly blurred & horizon-ramped)
+        if (params.depth_mist_path) {
+            var mistItem = _importFootage(params.depth_mist_path, _isImageSequencePath(params.depth_mist_path), fps);
+            var mMist = comp.layers.add(mistItem);
+            mMist.name = "O3D_Matte_3D_DepthMist";
+            if (_hasEffect("ADBE Gaussian Blur 2")) {
+                var gbM = mMist.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2");
+                try {
+                    gbM.property("ADBE Gaussian Blur 2-0001").setValue(24);
+                    gbM.property("ADBE Gaussian Blur 2-0003").setValue(1);
+                } catch (eGm) {}
+            }
+            mMist.enabled = false;
+            var lMist = comp.layers.addSolid([0.10, 0.14, 0.36], "O3D_Depth_TwilightMist", width, height, 1.0, duration);
+            if (_hasEffect("ADBE Ramp")) {
+                var rp = lMist.property("ADBE Effect Parade").addProperty("ADBE Ramp");
+                try {
+                    // Horizon ramp clamp: rich twilight mist along lower valley, fading to black above horizon so sky stays crisp!
+                    rp.property("ADBE Ramp-0001").setValue([width * 0.5, height * 0.36]);
+                    rp.property("ADBE Ramp-0002").setValue([0.0, 0.0, 0.0, 1.0]);
+                    rp.property("ADBE Ramp-0003").setValue([width * 0.5, height * 0.92]);
+                    rp.property("ADBE Ramp-0004").setValue([0.11, 0.16, 0.40, 1.0]);
+                } catch (eRp) {}
+                effectsApplied.push("ADBE Ramp");
+            }
+            try { lMist.setTrackMatte(mMist, TrackMatteType.LUMA); } catch (eTm3) {}
+            lMist.blendingMode = BlendingMode.SCREEN;
+            lMist.property("ADBE Transform Group").property("ADBE Opacity").setValue(Number(params.mist_opacity || 14));
+            layersCreated.push(mMist.name, lMist.name);
+        }
+
+        // 4. Controlled 3-Tier Exponential Deep Glow STRICTLY from Blue (Lights/Sky) Matte (VP-21 guard!)
+        if (footageItem && _hasEffect("ADBE Glo2") && _hasEffect("ADBE Set Matte3")) {
+            var lGlow = comp.layers.add(footageItem);
+            lGlow.name = "O3D_LightsSky_DeepGlow_3Tier";
+            var smG = lGlow.property("ADBE Effect Parade").addProperty("ADBE Set Matte3");
+            try {
+                smG.property("ADBE Set Matte3-0001").setValue(mLights.index);
+                smG.property("ADBE Set Matte3-0002").setValue(3); // Blue channel
+                smG.property("ADBE Set Matte3-0005").setValue(0);
+            } catch (eSm) {}
+            var baseThr = Number(params.satsuei_glow_thresh || 178);
+            var tiers = [
+                { th: baseThr, r: 14, inten: 0.30, compOrig: 3 },
+                { th: Math.round(baseThr * 0.58), r: 54, inten: 0.22, compOrig: 2 },
+                { th: Math.round(baseThr * 0.36), r: 135, inten: 0.14, compOrig: 2 }
+            ];
+            for (var ti = 0; ti < tiers.length; ti++) {
+                var glT = lGlow.property("ADBE Effect Parade").addProperty("ADBE Glo2");
+                try {
+                    glT.property("ADBE Glo2-0002").setValue(tiers[ti].th);
+                    glT.property("ADBE Glo2-0003").setValue(tiers[ti].r);
+                    glT.property("ADBE Glo2-0004").setValue(tiers[ti].inten);
+                    glT.property("ADBE Glo2-0005").setValue(tiers[ti].compOrig);
+                    glT.property("ADBE Glo2-0006").setValue(2); // Screen
+                    glT.property("ADBE Glo2-0007").setValue(1); // Original Colors
+                } catch (eGt) {}
+            }
+            lGlow.blendingMode = BlendingMode.SCREEN;
+            lGlow.property("ADBE Transform Group").property("ADBE Opacity").setValue(Number(params.satsuei_glow_opacity || 42));
+            layersCreated.push(lGlow.name);
+            effectsApplied.push("ADBE Glo2");
+        }
+
+        // 5. Optional Off-Screen Volumetric God-Rays (`CC Light Rays` strictly on B-Matte!)
+        if (footageItem && params.ray_center && _hasEffect("CC Light Rays") && _hasEffect("ADBE Set Matte3")) {
+            var lRay = comp.layers.add(footageItem);
+            lRay.name = "O3D_Volumetric_GodRays";
+            var smR = lRay.property("ADBE Effect Parade").addProperty("ADBE Set Matte3");
+            try {
+                smR.property("ADBE Set Matte3-0001").setValue(mLights.index);
+                smR.property("ADBE Set Matte3-0002").setValue(3);
+                smR.property("ADBE Set Matte3-0005").setValue(0);
+            } catch (eSmr) {}
+            var lr = lRay.property("ADBE Effect Parade").addProperty("CC Light Rays");
+            try {
+                lr.property("CC Light Rays-0001").setValue(Number(params.ray_intensity || 24));
+                lr.property("CC Light Rays-0002").setValue(params.ray_center);
+                lr.property("CC Light Rays-0003").setValue(Number(params.ray_radius || 280));
+                lr.property("CC Light Rays-0007").setValue(1); // Color from Source
+            } catch (eLr) {}
+            lRay.blendingMode = BlendingMode.SCREEN;
+            lRay.property("ADBE Transform Group").property("ADBE Opacity").setValue(Number(params.ray_opacity || 22));
+            layersCreated.push(lRay.name);
+            effectsApplied.push("CC Light Rays");
+        }
+
+        // 6. True Japanese Anime Backlit Light-Wrap (`パラ / エッジ透過`) on Hero Silhouette
+        if (footageItem && _hasEffect("ADBE Set Matte3") && _hasEffect("ADBE Gaussian Blur 2")) {
+            var lWrap = comp.layers.add(footageItem);
+            lWrap.name = "O3D_Hero_Backlit_LightWrap";
+            var smInv = lWrap.property("ADBE Effect Parade").addProperty("ADBE Set Matte3");
+            try {
+                smInv.property("ADBE Set Matte3-0001").setValue(mHero.index);
+                smInv.property("ADBE Set Matte3-0002").setValue(1); // Red channel
+                smInv.property("ADBE Set Matte3-0003").setValue(1); // Inverted = Background ONLY
+                smInv.property("ADBE Set Matte3-0005").setValue(0);
+            } catch (eSmi) {}
+            var gbW = lWrap.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2");
+            try {
+                gbW.property("ADBE Gaussian Blur 2-0001").setValue(Number(params.light_wrap_blur || 24));
+                gbW.property("ADBE Gaussian Blur 2-0003").setValue(1);
+            } catch (eGbw) {}
+            try { lWrap.setTrackMatte(mHero, TrackMatteType.ALPHA); } catch (eTm4) {}
+            lWrap.blendingMode = BlendingMode.SCREEN;
+            lWrap.property("ADBE Transform Group").property("ADBE Opacity").setValue(Number(params.light_wrap_opacity || 22));
+            layersCreated.push(lWrap.name);
+            effectsApplied.push("ADBE Gaussian Blur 2");
+        }
+
+        // 7. Preserve-Luminosity Shadow/Highlight Split Tone (`ADBE Color Balance 2`)
+        if (params.enable_color_balance !== false && _hasEffect("ADBE Color Balance 2")) {
+            var cbAdj = comp.layers.addSolid([1, 1, 1], "O3D_Satsuei_ColorBalance", width, height, 1.0, duration);
+            cbAdj.adjustmentLayer = true;
+            var cb = cbAdj.property("ADBE Effect Parade").addProperty("ADBE Color Balance 2");
+            try {
+                cb.property("ADBE Color Balance 2-0001").setValue(Number(params.cb_shadow_r !== undefined ? params.cb_shadow_r : -4));
+                cb.property("ADBE Color Balance 2-0003").setValue(Number(params.cb_shadow_b !== undefined ? params.cb_shadow_b : 6));
+                cb.property("ADBE Color Balance 2-0007").setValue(Number(params.cb_hi_r !== undefined ? params.cb_hi_r : 4));
+                cb.property("ADBE Color Balance 2-0009").setValue(Number(params.cb_hi_b !== undefined ? params.cb_hi_b : -3));
+                cb.property("ADBE Color Balance 2-0010").setValue(1); // Preserve Luminosity = ON
+            } catch (eCb) {}
+            layersCreated.push(cbAdj.name);
+            effectsApplied.push("ADBE Color Balance 2");
+        }
+    }
+
     function _runAssembleFinishing(params) {
         // In AE -noui headless mode, app.project already exists as an empty project; calling app.newProject()
         // unconditionally can abort headless execution on AE 2026!
         if (!app.project) {
             app.newProject();
         }
+        // Mandatory Disk-Cache Purge guard (VP-21: prevents stale AE_Cache reuse on overwritten matte sequences!)
+        try {
+            app.purge(PurgeTarget.ALL_CACHES);
+        } catch (ePurge) {}
         app.project.bitsPerChannel = Number(params.bits_per_channel || 32);
+        if (app.project.bitsPerChannel === 32) {
+            try {
+                app.project.workingSpace = String(params.working_space || "Rec.709 Gamma 2.4");
+                app.project.linearizeWorkingSpace = (params.linearize_working_space !== false);
+            } catch (eWs) {}
+        }
 
         var width = Number(params.width || 1920);
         var height = Number(params.height || 1080);
@@ -313,6 +509,13 @@
             layersCreated.push(bg.name);
         }
 
+        // Optional Multi-Pass 3D Satsuei Stack (`MaskRGB` + `DepthMist`) — bypasses flat global glow blowout!
+        var usedMultiPass = false;
+        if (params.mask_rgb_path) {
+            _applySatsueiMultiPassLayers(comp, footageItem, params, fps, width, height, duration, layersCreated, effectsApplied);
+            usedMultiPass = true;
+        }
+
         // Optional additive emission / mist / optical pass overlay
         if (params.emission_path) {
             var emItem = _importFootage(params.emission_path, _isImageSequencePath(params.emission_path), fps);
@@ -330,8 +533,8 @@
             layersCreated.push(audLayer.name);
         }
 
-        // Optical Glow / Halation adjustment layer
-        if (params.glow_intensity !== 0 && params.enable_glow !== false) {
+        // Global Optical Glow / Halation adjustment layer (skipped when Multi-Pass B-Matte Deep Glow is active)
+        if (!usedMultiPass && params.glow_intensity !== 0 && params.enable_glow !== false) {
             var glowAdj = comp.layers.addSolid([1, 1, 1], "O3D_Optical_Glow", width, height, 1.0, duration);
             glowAdj.adjustmentLayer = true;
             var fxGrp = glowAdj.property("ADBE Effect Parade");
@@ -477,7 +680,7 @@
                 build_name: String(app.buildName || ""),
                 notable_effects: _detectNotableEffects()
             };
-        } else if (op === "assemble_finishing" || op === "build_and_render") {
+        } else if (op === "assemble_finishing" || op === "assemble_satsuei_multipass" || op === "build_and_render") {
             result = _runAssembleFinishing(params);
             result.engine = "after_effects";
         } else if (op === "run_script") {

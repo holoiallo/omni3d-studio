@@ -1,6 +1,6 @@
 # Cross-Engine Handoff, Coordinate Rules & Programmable Script Protocol
 
-Use this reference whenever an Omni3D task combines two or more 3D engines (e.g. `Hunyuan3D-2mini -> PyMeshLab -> Material Maker -> UE 5.8`, or `Houdini 22 Pyro VDB -> Blender Cycles`, or `Build123d -> MuJoCo 4 -> Mitsuba 3`).
+Use this reference whenever an Omni3D task combines two or more 3D engines (e.g. `Hunyuan3D-2mini -> PyMeshLab -> Photo-to-PBR -> UE 5.8`, or `Houdini 22 Pyro VDB -> Blender Cycles`, or `Build123d -> MuJoCo 4 -> Mitsuba 3`).
 
 ---
 

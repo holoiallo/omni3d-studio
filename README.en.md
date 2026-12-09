@@ -10,11 +10,11 @@ Turn a single sentence into cinema 2K/4K 3D films (Multi-Layer OpenEXR 2.0 + ACE
 
 ## Highlights
 
-- **18 Lean, Smoke-Verified Engines (`o3d route` / `o3d engines`)**: Blender 5.x, SideFX Houdini 22, Unreal Engine 5, Godot 4, Project Chrono 10 (`pychrono`), Genesis 1.5 (GPU unified rigid/soft/cloth/fluid), MuJoCo 4, Build123d, Hunyuan3D-2mini, PyMeshLab, Open3D, Photo-to-PBR, `gltfpack`, Rhubarb Lip Sync, ThinkSound (`Apache-2.0` frame-synced V2A Foley), `pycolmap`, Brush (WGPU 3DGS), and Mitsuba 3 (spectral/differentiable niche).
-- **Pure MIT Core + Isolated Subprocesses**: Zero `import bpy` / `hou` / `unreal` inside `o3d/`; all external DCCs run via `bridges/*/` and RAM-guarded `o3d.run_queue`.
+- **25 Smoke-Verified Multi-Domain Engines (`o3d route` / `o3d engines`)**: Blender 5.x, SideFX Houdini 22, Unreal Engine 5, Adobe After Effects 2026 (32-bit Multi-Pass Satsuei), Godot 4, Project Chrono 10 (`pychrono`), Genesis 1.5, MuJoCo 4, `libuipc` CUDA (192Hz hair/soft-body IPC), FlowHMR (0.46B GRPO + SAM 3D Body + WiLoR), HY-Motion-1.0, Build123d, Hunyuan3D-2mini, ShadowThresholdMap (16-bit Anime Face SDF), PyMeshLab, Open3D, Photo-to-PBR, `gltfpack`, Rhubarb Lip Sync, ThinkSound (`Apache-2.0` on-demand V2A Foley), ACE-Step-1.5 (on-demand local BGM), `pycolmap`, Brush (WGPU 3DGS), and Mitsuba 3.
+- **Pure MIT Core + Isolated Subprocesses**: Zero `import bpy` / `hou` / `unreal` inside `o3d/`; all external DCCs run via `bridges/*/` and RAM/GPU-guarded `o3d.run_queue`.
 - **Direct Review Mode (`o3d review`) + Guard Hook (`hooks/omni3d_guard.py`)**: Optional 3-Gate HITL checkpoints (Style Frames → Clay Animatic before heavy sims → Keyframes + ETA) enforced by PreToolUse hook.
-- **Zero-Token Hard Audit (`o3d audit`)**: Geometry/optical/temporal/EXR checks + 4-gate physics & inertial-camera audit (`o3d audit --dynamics`) + `-14.0 LUFS` audio audit (`o3d audit --audio`) + physically read-only `o3d-supervisor`.
-- **62 Stdio MCP Tools (`omni3d-mcp`) & 8-Harness Installer (`o3d install`)**: Supports Antigravity, Claude Code, Codex, Cursor, Windsurf, Cline/Roo, OpenCode, and WorkBuddy.
+- **Zero-Token Hard Audit (`o3d audit`)**: Geometry/optical/temporal/EXR/BVH-penetration checks + 4-gate physics & inertial-camera audit (`o3d audit --dynamics`) + on-demand `-14.0 LUFS` audio audit (`o3d audit --audio`) + physically read-only `o3d-supervisor`.
+- **Compact 16-Tool Stdio MCP Server (`omni3d-mcp`, -85% token footprint) & Single All-in-One Skill (`omni3d`)**: 8-Harness installer (`o3d install`) supporting Antigravity, Claude Code, Codex, Cursor, Windsurf, Cline/Roo, OpenCode, and WorkBuddy.
 
 ## Quick Start
 

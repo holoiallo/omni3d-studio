@@ -249,25 +249,32 @@ def test_director_planner_router_and_mcp_enforce_audio(tmp_path: Path) -> None:
     assert len(cue_data["ambience_beds"]) >= 1
     assert len(cue_data["foley_events"]) >= 2
 
-    # 2. Planner DAG includes mandatory spatial_audio stage wired into audit_verify
+    # 2. Planner DAG includes on-demand spatial_audio stage only when audio/foley is requested
     fake_probe = {
         eid: {"installed": True, "status": "ready"}
         for eid in ("hunyuan3d", "pymeshlab", "material_maker", "houdini", "unreal", "blender", "mitsuba", "godot", "build123d", "mujoco")
     }
-    plan = plan_production("Create a cinematic stormy rock shatter VFX shot", engines_probe=fake_probe, vram_gb=12.0)
+    plan_silent_default = plan_production("Create a stylized NPR character jump animation shot", engines_probe=fake_probe, vram_gb=12.0)
+    assert "spatial_audio" not in {s["id"] for s in plan_silent_default["stages"]}
+
+    plan = plan_production("Create a cinematic stormy rock shatter VFX shot with spatial foley audio", engines_probe=fake_probe, vram_gb=12.0)
     stages_by_id = {s["id"]: s for s in plan["stages"]}
     assert "spatial_audio" in stages_by_id
     assert stages_by_id["spatial_audio"]["engine"] == "o3d_audio"
     assert "spatial_audio" in stages_by_id["audit_verify"]["depends_on"]
 
-    # 3. Router emits audio_policy banning silent MP4 & pure synth Foley
+    # 3. Router emits on-demand audio_policy (default False unless requested; bans pure synth Foley when audio is requested)
     routed = route_task("Cinematic stormy cliff shatter shot", engines_probe=fake_probe, vram_gb=12.0)
     assert "audio_policy" in routed
+    assert routed["audio_policy"]["mode"] == "on_demand"
+    assert routed["audio_policy"]["required_for_video_deliverables"] is False
     assert "openverse_audio" in routed["audio_policy"]["preferred_free_sfx_providers"]
     assert "cc0_sfx" in routed["audio_policy"]["preferred_free_sfx_providers"]
-    assert "silent_mp4_video_delivery" in routed["audio_policy"]["forbidden_shortcuts"]
+    assert "pure_sine_wave_and_white_noise_only_foley" in routed["audio_policy"]["forbidden_shortcuts"]
+    routed_with_sfx = route_task("Cinematic stormy cliff shatter shot with spatial foley audio", engines_probe=fake_probe, vram_gb=12.0)
+    assert routed_with_sfx["audio_policy"]["required_for_video_deliverables"] is True
 
-    # 4. MCP server registers all new audio & audio-audit tools
+    # 4. MCP server exposes compact multiplexed audio/audit tools by default AND full tools with --full
     proc = subprocess.run(
         [sys.executable, "-m", "o3d.mcp_server", "--check"],
         capture_output=True,
@@ -275,7 +282,17 @@ def test_director_planner_router_and_mcp_enforce_audio(tmp_path: Path) -> None:
         check=True,
     )
     payload = json.loads(proc.stdout)
-    tools = set(payload["tools"])
+    assert payload["mode"] == "compact"
+    assert payload["schema_bytes"] < 12000
+    assert {"o3d_audio", "o3d_audit", "o3d_doctor"} <= set(payload["tools"])
+
+    proc_full = subprocess.run(
+        [sys.executable, "-m", "o3d.mcp_server", "--check", "--full"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    tools_full = set(json.loads(proc_full.stdout)["tools"])
     assert {
         "o3d_audio_search",
         "o3d_audio_plan",
@@ -284,4 +301,4 @@ def test_director_planner_router_and_mcp_enforce_audio(tmp_path: Path) -> None:
         "o3d_audio_mux",
         "o3d_audio_audit",
         "o3d_audit_audio",
-    } <= tools
+    } <= tools_full

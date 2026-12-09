@@ -100,13 +100,26 @@ def test_installer_prefers_provisioned_o3d_venv_python(tmp_path: Path, monkeypat
     resolved = _resolve_preferred_python(fake_home)
     assert Path(resolved).resolve() == venv_py.resolve()
 
+    # Plant pre-consolidation legacy skills & stale orphan file to verify automatic pruning on install
+    plug_dir = fake_home / ".gemini" / "config" / "plugins" / "omni3d-studio"
+    for orphan in (
+        plug_dir / "skills" / "omni3d-studio" / "SKILL.md",
+        plug_dir / "skills" / "omni3d-studio" / "references" / "guardrails-full.md",
+        plug_dir / "skills" / "npr-anime" / "SKILL.md",
+    ):
+        orphan.parent.mkdir(parents=True, exist_ok=True)
+        orphan.write_text("stale legacy content\n", encoding="utf-8")
+
     res = install_harnesses(targets="antigravity", dest=fake_home, dry_run=False, force=True)
     assert res["harnesses"] == ["antigravity"]
-    plug_json = json.loads(
-        (fake_home / ".gemini" / "config" / "plugins" / "omni3d-studio" / "plugin.json").read_text(encoding="utf-8")
-    )
+    plug_json = json.loads((plug_dir / "plugin.json").read_text(encoding="utf-8"))
     assert Path(plug_json["mcp_servers"]["omni3d"]["command"]).resolve() == venv_py.resolve()
-    assert plug_json["skills"] == ["skills/omni3d-studio/SKILL.md", "skills/omni3d/SKILL.md"]
+    assert plug_json["skills"] == ["skills/omni3d/SKILL.md"]
+    assert plug_json["commands"] == ["skills/omni3d/SKILL.md"]
+    installed_skills = sorted(p.relative_to(plug_dir / "skills").as_posix() for p in (plug_dir / "skills").rglob("SKILL.md"))
+    assert installed_skills == ["omni3d/SKILL.md"]
+    assert not (plug_dir / "skills" / "omni3d-studio").exists()
+    assert not (plug_dir / "skills" / "npr-anime").exists()
 
 
 def test_windows_ps1_installer_exists_and_parses() -> None:

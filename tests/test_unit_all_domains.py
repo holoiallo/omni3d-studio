@@ -759,7 +759,7 @@ def _extract_tool_names(server: Any) -> set[str]:
     return {n for n in names if n and n != "None"}
 
 
-def test_mcp_server_discovers_at_least_twenty_tools() -> None:
+def test_mcp_server_discovers_compact_and_full_tools() -> None:
     pytest.importorskip("mcp")
     mcp_server = importlib.import_module("o3d.mcp_server")
 
@@ -767,11 +767,16 @@ def test_mcp_server_discovers_at_least_twenty_tools() -> None:
     assert isinstance(modules, list) and len(modules) >= 5
     assert all(isinstance(mod, str) and mod for mod in modules)
 
+    # Default compact mode: 16 multiplexed domain tools (~7-9 KB schema instead of 52 KB!)
     server = mcp_server.create_server()
     assert server is not None
-
     names = _extract_tool_names(server)
-    assert len(names) >= 20, f"only discovered {len(names)} MCP tools: {sorted(names)[:10]}"
+    assert 14 <= len(names) <= 20, f"unexpected compact MCP tool count ({len(names)}): {sorted(names)}"
+    assert {"o3d_doctor", "o3d_blender_live_ping", "o3d_route", "o3d_engines", "o3d_audit", "o3d_audio", "o3d_npr", "o3d_comp", "o3d_workflow"} <= names
+
+    # Full legacy mode still discovers >= 20 granular tools cleanly
+    full_names = _extract_tool_names(mcp_server.create_server(compact=False))
+    assert len(full_names) >= 20
 
     # Every advertised tool must be a non-empty identifier.
     assert all(isinstance(name, str) and name.strip() for name in names)

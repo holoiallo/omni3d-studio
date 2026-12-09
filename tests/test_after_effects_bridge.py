@@ -73,6 +73,23 @@ def test_after_effects_catalog_and_jsx_es3_hygiene() -> None:
     assert "VISINF Grain Implant" in src and "VISINF Grain Implant-0021" in src
     assert "ADBE Add Grain" not in src, "Legacy non-existent matchName should be replaced by VISINF Grain Implant"
     assert "_resolveGlowThreshold255" in src, "Must normalize ADBE Glo2-0002 to 0..255 scale"
+    # Multi-pass Anime Satsuei + VP-21 disk-cache purge & occluder exclusion guards
+    assert "PurgeTarget.ALL_CACHES" in src, "Must purge AE disk cache on overwritten matte sequences (VP-21)"
+    assert "assemble_satsuei_multipass" in src and "O3D_Protect_HighlightGrade" in src and "O3D_Hero_Backlit_LightWrap" in src
+
+    # Verify portable Blender Satsuei MaskRGB exporter hides transparent billboard occluders & protects drinks/droplets
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridges" / "blender"))
+    from export_satsuei_mattes import classify_mesh_channel, should_hide_occluder
+
+    assert should_hide_occluder("BG_ValleyCityMist") is True
+    assert should_hide_occluder("Hero_SodiumBeam") is True
+    assert should_hide_occluder("VM_ShowcaseGlass") is True
+    assert should_hide_occluder("Hair001") is False
+    assert classify_mesh_channel("Hero_SodaCan_Body") == "G"
+    assert classify_mesh_channel("Cut2_MacroBeads_2026") == "G"
+    assert classify_mesh_channel("VM_24_Drinks") == "G"
+    assert classify_mesh_channel("Hair001") == "R"
+    assert classify_mesh_channel("Train_JR_GlassFront_0") == "B"
 
 
 def test_discover_after_effects_from_env_and_version_parse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -340,6 +357,34 @@ def test_router_and_planner_after_effects_and_graceful_fallback() -> None:
     assert r_fb["ok"] is True
     assert r_fb["primary_engine"]["engine"] == "blender"
     assert r_fb["recommended_upgrade"]["engine"] == "after_effects"
+    assert any(p["id"] == "VP-21" for p in r_ae["active_pitfalls"])
+
+    # 3. Verify ae_anime_satsuei_multipass recipe, ES3 bridge 32-bit working space, planner smoke check & Material Maker error guard
+    from o3d.engines.planner import plan_production
+    from o3d.engines.recipes import EXPERT_RECIPES
+    from o3d.engines.runners import EngineRunError, run_material_maker_export
+
+    assert "ae_anime_satsuei_multipass" in EXPERT_RECIPES
+    assert EXPERT_RECIPES["ae_anime_satsuei_multipass"].default_params["out_path"].endswith(".tif")
+
+    jsx_src = (Path(__file__).resolve().parents[1] / "bridges" / "after_effects" / "ae_finishing_bridge.jsx").read_text(encoding="utf-8")
+    assert "linearizeWorkingSpace" in jsx_src
+    assert "ADBE Ramp" in jsx_src
+    assert "ADBE Color Balance 2" in jsx_src
+
+    with pytest.raises(EngineRunError):
+        run_material_maker_export("nonexistent.ptex", "out_dir")
+
+    # Planner must skip smoke_failed engines and reference valid D3_char_rig_motion.md
+    broken_probe = _mock_probe(set(ENGINE_CATALOG))
+    broken_probe["houdini"]["usable"] = False
+    broken_probe["houdini"]["status"] = "smoke_failed"
+    dag = plan_production("二次元角色动画与火球特效", domain="D3", engines_probe=broken_probe, vram_gb=12.0)
+    char_stages = [s for s in dag["stages"] if s["id"] == "character_motion"]
+    assert char_stages and char_stages[0]["expert_playbook"] == "references/domains/D3_char_rig_motion.md"
+    for st in dag["stages"]:
+        if st["id"] == "vfx_sim":
+            assert st["engine"] != "houdini"
 
     # 3. Planner emits post_finishing_comp stage with AE when installed, or Blender fallback when absent/OSS
     dag_ae = plan_production(

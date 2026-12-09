@@ -127,5 +127,6 @@ def test_blender_bridges_no_deprecated_use_nodes_and_doc_paths() -> None:
     skill_md = (REPO_ROOT / "SKILL.md").read_text(encoding="utf-8")
     assert "`<SKILL_DIR>/references/` (`production-methodology.md`, `visual-pitfall-playbook.md`, `blender5-api-pitfalls.md`" in skill_md
     cmd_md = (REPO_ROOT / "commands" / "omni3d" / "SKILL.md").read_text(encoding="utf-8")
-    assert "all 18 3D engines" in cmd_md
+    assert "<SKILL_DIR>/SKILL.md" in cmd_md
     assert "all 15 3D engines" not in cmd_md
+    assert "all 18 3D engines" not in cmd_md

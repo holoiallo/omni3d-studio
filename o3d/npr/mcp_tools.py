@@ -62,12 +62,27 @@ def register_mcp_tools(server: Any) -> None:
             "beats": detect_beats(wav_path, fps=fps),
         }
 
+    def _tool_char_route(prompt: str) -> dict[str, Any]:
+        from o3d.npr.character_router import route_npr_character_shot
+
+        return route_npr_character_shot(prompt)
+
     if hasattr(server, "register_tool"):
+        server.register_tool(
+            name="o3d_npr_char_route",
+            description="Route a 3D NPR character animation shot across FlowHMR/HY-Motion, Popreq 2s facial bus, and 3-tier physics (incl. libuipc CUDA).",
+            handler=_tool_char_route,
+            schema={
+                "type": "object",
+                "properties": {"prompt": {"type": "string"}},
+                "required": ["prompt"],
+            },
+        )
         server.register_tool(
             name="o3d_npr_build",
             description=(
                 "Build a deterministic D5 MoGraph / stylized-NPR scene specification "
-                "(spiderverse_mograph | kuwahara_halftone), optionally audio-reactive."
+                "(spiderverse_mograph | kuwahara_halftone | popreq_vrm_anime), optionally audio-reactive."
             ),
             handler=_tool_build,
             schema={
@@ -77,8 +92,8 @@ def register_mcp_tools(server: Any) -> None:
                     "prompt": {"type": "string"},
                     "preset": {
                         "type": "string",
-                        "enum": ["spiderverse_mograph", "kuwahara_halftone"],
-                        "default": "spiderverse_mograph",
+                        "enum": ["spiderverse_mograph", "kuwahara_halftone", "popreq_vrm_anime"],
+                        "default": "popreq_vrm_anime",
                     },
                     "duration_s": {"type": "number", "default": 8.0},
                     "char_fps": {"type": "integer", "default": 12},
@@ -100,8 +115,8 @@ def register_mcp_tools(server: Any) -> None:
                     "prompt": {"type": "string"},
                     "preset": {
                         "type": "string",
-                        "enum": ["spiderverse_mograph", "kuwahara_halftone"],
-                        "default": "spiderverse_mograph",
+                        "enum": ["spiderverse_mograph", "kuwahara_halftone", "popreq_vrm_anime"],
+                        "default": "popreq_vrm_anime",
                     },
                     "duration_s": {"type": "number", "default": 8.0},
                     "char_fps": {"type": "integer", "default": 12},

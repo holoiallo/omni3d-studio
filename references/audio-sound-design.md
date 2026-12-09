@@ -1,6 +1,6 @@
 # 3D Spatial Audio, Video-to-Audio (V2A) AI Foley & Free External CC0 SFX Playbook
 
-Mandatory sound-design reference for Omni3D Studio (`o3d audio` & `o3d hub`). Every animated or cinematic video deliverable (`.mp4` / `.mov`) **MUST** include frame-accurate audio mastered to `-14.0 LUFS` (`-1.0 dBTP`) — never deliver silent video, mismatched dry-on-wet surface Foley, or raw sine-wave / white-noise synthesis.
+Mandatory sound-design reference for Omni3D Studio (`o3d audio` & `o3d hub`). **On-Demand Audio Contract**: Audio is generated **strictly on demand** (when the user explicitly requests sound/SFX/music or passes `--audio`/`--auto-audio`; otherwise deliver clean silent `-an` MP4s). Whenever audio IS requested or included in a deliverable (`.mp4` / `.mov`), it **MUST** include frame-accurate audio mastered to `-14.0 LUFS` (`-1.0 dBTP`) — never deliver mismatched dry-on-wet surface Foley or raw sine-wave / white-noise synthesis.
 
 ---
 
@@ -85,8 +85,8 @@ All free external SFX providers are integrated directly into `o3d hub` and `o3d 
 
 ## 3. Hard Audio Quality Gate (`o3d audit --audio` / `o3d_audit_audio`)
 
-Delivery is **FAILED** if ANY of the following hold:
-- Video (`.mp4`/`.mov`) has no audio stream (`has_audio_stream == False`).
+Delivery is **FAILED** (whenever audio was requested or an audio stream is present) if ANY of the following hold:
+- User requested audio, yet the video (`.mp4`/`.mov`) has no audio stream (`has_audio_stream == False`). *(Silent `-an` MP4s are valid when audio was not requested.)*
 - Integrated loudness falls outside `-14.0 ± 1.5 LUFS` or peak exceeds `-0.2 dBFS`.
 - Spectrum is dominated by static pure sine waves (`narrowband_tone_ratio > 0.72`).
 - `audio_manifest.json` is missing or reports pure synthetic fallback (`real_samples_used < 1` or `real_sample_ratio < 0.5`).

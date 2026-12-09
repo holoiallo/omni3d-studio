@@ -36,14 +36,31 @@ Avoid default symmetrical Bezier ease-in/out on every cut — it produces sluggi
 
 ---
 
-## 5. Japanese Theatrical Anime NPR (`popreq_vrm_anime` / `blender_popreq_vrm_npr`)
+## 4. Japanese Theatrical Anime NPR (`Hurray!` / `Popreq` / `ShadowThresholdMap` SDF / AE 32-Bit Satsuei)
 
-- **Open-Source VRM + MToon 1.0 Stack**: Powered by `saturday06/VRM-Addon-for-Blender` (`<O3D_HOME>/tools/blender_addons/vrm_addon_unpacked`) and CC0 `.vrm` rigged bases (`<O3D_HOME>/hub-cache/vrm_cc0/`) with clean face proxy normals, layered hair, and humanoid bones (`bridges/blender/npr_popreq_anime.py`).
-- **Four Pillars**: (1) `Standard` view transform; (2) high-saturation cool periwinkle/indigo shadow hues (`shade_color_factor`) + warm rose skin shadows; (3) crisp golden rim + ultra-thin Color-Trace (`色トレス`) outlines; (4) Compositor `Fog Glow` Halation + decoupled `Is Camera Ray` sky gradient + `Airlight` depth haze.
+- **Hurray! (`ぽぷりか`) Flat-Illustration Style Base (`bridges/blender/npr_hurray_style.py`)**: Scene-agnostic subtractive 2-tone (`Diffuse -> ShaderToRGB -> Constant Ramp -> Emission 1.0`, `Standard` view transform) + `Head_Normal_Proxy` spherical face normals (masked off mouth/eyes) + Color-Trace outlines + `Grease Pencil v3` `#B8C4D4` crease lines + `24fps BEZIER` camera × `12fps CONSTANT` (`2s`) character holds + `1s` crisp snap blinks.
+- **16-Bit Anime Face SDF Shadow Maps (`ShadowThresholdMap.exe` / `o3d npr face-sdf`)**: Generates smooth 16-bit cheek S-curve + nose-wedge shadow threshold maps (`bridges/blender/npr_face_sdf.py`) eliminating harsh polygonal chin/cheek shadows under side lighting.
+- **Open-Source VRM + MToon 1.0 Stack**: Powered by `saturday06/VRM-Addon-for-Blender` (`<O3D_HOME>/tools/blender_addons/vrm_addon_unpacked`) and CC0 `.vrm` rigged bases (`<O3D_HOME>/hub-cache/vrm_cc0/`) (`bridges/blender/npr_popreq_anime.py`).
+- **AE 2026 32-Bit Multi-Pass Satsuei (`VP-21`) & Open-Source Fallback**:
+  1. Export anti-aliased `MaskRGB` (`R`=Hero, `G`=Highlight-Protected Props, `B`=Lights/Sky, auto-hiding translucent billboards/beams/glass) + 16-bit `DepthMist` (world bg=`1.0` infinity) via `bridges/blender/export_satsuei_mattes.py` (`o3d npr satsuei-mattes`).
+  2. Assemble 32-bit `Rec.709` linear `.aep` via `o3d engines recipe run ae_anime_satsuei_multipass` (`bridges/after_effects/ae_finishing_bridge.jsx`: `PurgeTarget.ALL_CACHES`, `G`-matte highlight recovery `-22..-34`, horizon-ramped `DepthMist`, 3-tier B-matte Deep Glow `174..192`, off-screen `CC Light Rays`, Hero Light-Wrap `パラ`, Preserve-Luminosity Color Balance) → export **lossless TIFF sequence** via `aerender` → FFmpeg explicit `BT.709` H.264 (never direct 32-bit ProRes `.mov`).
+  3. When commercial After Effects is absent, run `o3d comp satsuei-grade` (open-source 32-bit linear-light NumPy/PIL dual-radius bloom + light-wrap + split-toning + micro-CA + 35mm grain).
+
+## 5. Empirical Data-Driven NPR Character Motion, Facial Acting & 3-Tier Physics Routing
+
+- **Body & Hand Motion Routing (Eliminated: `MoMask`, Legacy OpenMMLab `SMPLer-X-B32`, `Rokoko UI`, Heuristic Vector-Aim)**:
+  - **High-Dynamic Spins / Acrobatics / Strict Ego Left-Right Prompts**: Route to **`HY-Motion-1.0 (1.0B)`** (`hy_motion`, `9.4/10` empirical score, `~8.5s` local inference, zero spin self-occlusion) + contextual finger preset.
+  - **Subtle Acting / Camera-Staged Performance / 30-Finger Gestures (Wave, Point, Peace Sign, Grip, Complex Spin-Jump Combos)**: Render a `38mm / -4.85m` neutral plate of the **exact target 3D NPR character** -> First-Frame I2V -> **2026 SOTA `YOLO26m + Meta SAM 3D Body DINOv3 + FlowHMR (0.46B GRPO)` + `WiLoR` 30-Joint Hands (`flowhmr_sam3d_wilor_v3`, `9.8/10` empirical score, `19 mm` raw P85 grounding vs `GVHMR` `217 mm`, `~70 s/240f`)** bridged via `bridges/ai3d/flowhmr_wilor_to_omni3d.py` (WiLoR hands synced into SMPL-space before FK) -> Analytical World-Space 52J `SO(3)` retargeting (`arm.location` world root translation). Keep `gvhmr_smplestx_wilor_v2` as fallback only when `flowhmr` weights are absent.
+- **High-Precision Hair/Hand/Ear Collision (`Tier 3B: libuipc GPU CUDA 192Hz`)**: For hand-in-hair / hair-tuck behind ear / wind-blown multi-strand bob contact, run `o3d npr hair-sim` (full Stages A+B+C via `bridges/blender/npr_secondary_phys.py` + `bridges/physics/uipc_hair_solver.py` in `<O3D_HOME>/venv-cuda` or `venv-uipc`) with adaptive head-bbox `z_pin`, `cKDTree` `t=0` tri-edge clearance, Bishop-Frame 3D hair-tube reconstruction, non-stacking `max()` wind envelopes, and `p99.5_accel <= 2.2 mm/f²` zero-jitter gating.
+- **NPR Anime Facial Expression Routing**:
+  - Extract 68-pt anime facial landmarks + dark-iris centroid gaze (`HumanArt YOLOX-M + RTMW3D-X`), self-calibrated on Frame `0..3` with a **`w_ratio >= 0.995`** smile-vs-O-gasp gate and crescent `eye_smile` routing.
+  - Always pass raw mocap through **`Popreq 2s` Limited-Animation Stylization** (`2-frame` stepped holds on brows/mouth + crisp `1s` snap blinks + orthogonal vowel cleanup) and sync all multi-layer face meshes (`Face + Outline + Tongue`).
+- **Mandatory Stage 2.5 `PhysContact-IK` Physics Grounding**:
+  - Never deliver raw kinematic `Pelvis` translation on jumps or spins. Apply piecewise pre/post-flight floor detrending, Newtonian ballistic parabola (`g_eff ≈ 9.81 m/s²`), 2nd-order spring-damper touchdown pelvis squat, and closed-form **2-Bone Analytical Leg IK + XY Foot-Lock (`0.0 mm` sole contact, `< 2 mm` skate)**; escalate external obstacle/knockdown collisions to `MuJoCo` / `Genesis` and wide-stance short skirts (`> 75°`) to `~160-face` proxy Cloth / SpringBone physics.
 
 ---
 
-## 4. MoGraph & NPR QC Checklist
+## 6. MoGraph & NPR QC Checklist
 
 - [ ] Zero static "dead air" holds longer than `1.5 s` without secondary parallax, camera drift, or animated shader detail?
 - [ ] Typography beveled (`>= 1-2 mm`) with clean remeshed/extruded geometry so specular edges catch light cleanly?

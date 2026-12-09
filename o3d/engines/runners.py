@@ -220,8 +220,11 @@ def run_mitsuba_render(
     }
 
     try:
-        scene = mi.load_dict(scene_dict)
-        img = mi.render(scene, spp=int(spp))
+        cfg = get_config(probe_blender=False)
+        lane = "gpu" if "cuda" in str(chosen).lower() else "cpu"
+        with queue_acquire(lane, queue_dir=cfg.queue_dir, label="mitsuba_render"):
+            scene = mi.load_dict(scene_dict)
+            img = mi.render(scene, spp=int(spp))
         arr = np.asarray(img, dtype=np.float32)
         # ACES-like filmic tone-map for clean LDR PNG output
         mapped = np.clip((arr * (2.51 * arr + 0.03)) / (arr * (2.43 * arr + 0.59) + 0.14), 0.0, 1.0)
@@ -491,11 +494,16 @@ def run_material_maker_export(
     target: str = "Blender",
     size: int = 1024,
 ) -> dict[str, Any]:
-    """Export PBR textures from a Material Maker `.ptex` graph headlessly."""
+    """Export PBR textures from a Material Maker `.ptex` graph headlessly (legacy shim)."""
     engines = probe_all_engines()
-    mm_path = engines["material_maker"].get("path")
+    mm_info = engines.get("material_maker") or {}
+    mm_path = mm_info.get("path")
     if not mm_path:
-        raise EngineRunError("Material Maker is not installed. " + engines["material_maker"]["install_hint"])
+        hint = mm_info.get(
+            "install_hint",
+            "Material Maker has been pruned due to headless GPU crashes. Use `o3d engines run pbr` (`pbr_extractor`) or `o3d hub` CC0 PBR textures instead.",
+        )
+        raise EngineRunError("Material Maker is not available. " + str(hint))
 
     src = Path(ptex_file).expanduser().resolve()
     dst = Path(out_dir).expanduser().resolve()
@@ -599,14 +607,35 @@ if cfg.get("remove_bg", True):
         except Exception:
             pass
     else:
-        # Fast corner-color alpha matting fallback using PIL/numpy when background remover weights are not cached
+        # Border-connected BFS flood-fill alpha matting (zero interior garment holes!)
+        from collections import deque
         import numpy as np
         arr = np.array(img)
         alpha = arr[:, :, 3]
         if int(alpha.min()) == 255:
-            bg = arr[0, 0, :3].astype(np.int16)
-            dist = np.abs(arr[:, :, :3].astype(np.int16) - bg).sum(axis=-1)
-            arr[dist < 24, 3] = 0
+            h_i, w_i = arr.shape[:2]
+            corners = np.array([arr[0, 0, :3], arr[0, w_i - 1, :3], arr[h_i - 1, 0, :3], arr[h_i - 1, w_i - 1, :3]], dtype=np.int16)
+            bg = np.median(corners, axis=0)
+            cand = np.abs(arr[:, :, :3].astype(np.int16) - bg[None, None, :]).sum(axis=-1) < 30
+            vis = np.zeros((h_i, w_i), dtype=bool)
+            q = deque()
+            for x in range(w_i):
+                for y in (0, h_i - 1):
+                    if cand[y, x] and not vis[y, x]:
+                        vis[y, x] = True
+                        q.append((y, x))
+            for y in range(h_i):
+                for x in (0, w_i - 1):
+                    if cand[y, x] and not vis[y, x]:
+                        vis[y, x] = True
+                        q.append((y, x))
+            while q:
+                cy, cx = q.popleft()
+                for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                    if 0 <= ny < h_i and 0 <= nx < w_i and cand[ny, nx] and not vis[ny, nx]:
+                        vis[ny, nx] = True
+                        q.append((ny, nx))
+            arr[vis, 3] = 0
             img = Image.fromarray(arr, "RGBA")
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -657,7 +686,7 @@ Path(cfg["receipt_path"]).write_text(json.dumps(receipt, indent=2), encoding="ut
             "HF_HOME": str(cfg.hf_home),
             "HF_ENDPOINT": os.environ.get("HF_ENDPOINT", "https://hf-mirror.com"),
         }
-        with queue_acquire("ai3d", queue_dir=cfg.queue_dir, label="hunyuan3d_shape"):
+        with queue_acquire("gpu", queue_dir=cfg.queue_dir, label="hunyuan3d_shape"):
             proc = _run_subprocess([str(ai3d["python"]), "-c", worker_code, json.dumps(payload)], env=env, timeout=600.0)
         if receipt.is_file():
             return json.loads(receipt.read_text(encoding="utf-8"))
@@ -719,7 +748,9 @@ def run_brush_train(
         "--export-name",
         dst.name,
     ]
-    proc = _run_subprocess(cmd, timeout=1800.0)
+    cfg = get_config(probe_blender=False)
+    with queue_acquire("gpu", queue_dir=cfg.queue_dir, label="brush_3dgs_train"):
+        proc = _run_subprocess(cmd, timeout=1800.0)
     if proc.returncode != 0:
         raise EngineRunError(f"Brush 3DGS training failed ({proc.returncode}): {(proc.stderr or proc.stdout)[-600:]}")
     return {
@@ -1003,11 +1034,12 @@ def run_after_effects_job(
     with tempfile.TemporaryDirectory(prefix="o3d_ae_") as td:
         job_path = Path(td) / "job.json"
         receipt_path = Path(td) / "receipt.json"
-        if norm_op in ("assemble_finishing", "build_and_render") and not (
+        if norm_op in ("assemble_finishing", "assemble_satsuei_multipass", "build_and_render") and not (
             job_params.get("out_aep") or job_params.get("aep_path")
         ):
-            out_ref = Path(str(job_params.get("out_path") or Path(td) / "finishing.mov")).expanduser().resolve()
-            job_params["out_aep"] = str(out_ref.with_suffix(".aep"))
+            out_ref = Path(str(job_params.get("out_path") or Path(td) / "finishing.aep")).expanduser().resolve()
+            aep_name = out_ref.name.replace("[####]", "satsuei")
+            job_params["out_aep"] = str(out_ref.with_name(aep_name).with_suffix(".aep"))
 
         job_path.write_text(
             json.dumps({"op": norm_op, "params": job_params, "receipt_path": str(receipt_path)}, indent=2),
@@ -1175,7 +1207,7 @@ def exec_engine_script(
                 if not bp.is_file():
                     raise EngineRunError(f"Blend file not found: {bp}")
                 cmd.append(str(bp))
-            cmd.extend(["--python", str(sp)])
+            cmd.extend(["--python-exit-code", "1", "--python", str(sp)])
             env = dict(os.environ)
             env["O3D_PARAMS_JSON"] = json.dumps(script_params)
             env["O3D_RECEIPT_JSON"] = str(receipt)
@@ -1189,8 +1221,9 @@ def exec_engine_script(
                 silent_ecores=max(0, int(silent_ecores)),
             )
             data = json.loads(receipt.read_text(encoding="utf-8")) if receipt.is_file() else None
+            ok = (proc.returncode == 0) and not (isinstance(data, dict) and data.get("ok") is False)
             return {
-                "ok": proc.returncode == 0,
+                "ok": ok,
                 "engine": "blender",
                 "returncode": proc.returncode,
                 "script_path": str(sp),
@@ -1235,27 +1268,53 @@ def exec_engine_script(
                 "stdout_tail": (proc.stdout or "")[-1000:],
                 "stderr_tail": (proc.stderr or "")[-1000:],
             }
-    if eng in ("genesis", "pychrono"):
+    if eng in ("genesis", "pychrono", "libuipc", "ai3d", "flowhmr", "ace_step"):
         from o3d.config import get_config
-        from o3d.engines.registry import discover_genesis_python, discover_pychrono_python
+        from o3d.engines.registry import (
+            discover_acestep,
+            discover_ai3d_python,
+            discover_genesis_python,
+            discover_pychrono_python,
+            discover_uipc_python,
+        )
 
         cfg = get_config(probe_blender=False)
-        info = discover_pychrono_python(cfg) if eng == "pychrono" else discover_genesis_python(cfg)
+        if eng == "pychrono":
+            info = discover_pychrono_python(cfg)
+            venv_hint = "env-chrono"
+            lane = "cpu"
+        elif eng == "libuipc":
+            info = discover_uipc_python(cfg)
+            venv_hint = "venv-cuda or venv-uipc"
+            lane = "gpu"
+        elif eng in ("ai3d", "flowhmr"):
+            info = discover_ai3d_python(cfg)
+            venv_hint = "venv-cuda or venv-ai3d"
+            lane = "gpu"
+        elif eng == "ace_step":
+            info = discover_acestep(cfg)
+            venv_hint = "venv-cuda or venv-ai3d"
+            lane = "gpu"
+        else:
+            info = discover_genesis_python(cfg)
+            venv_hint = "venv-cuda or venv-physics"
+            lane = "gpu"
         py_exe = info.get("python") or info.get("path")
         if not info.get("found") or not py_exe or not Path(py_exe).is_file():
             raise EngineRunError(
-                f"{eng} isolated Python environment not found. Provision `<O3D_HOME>/{'env-chrono' if eng == 'pychrono' else 'venv-physics'}`."
+                f"{eng} isolated Python environment not found. Provision `<O3D_HOME>/{venv_hint}`."
             )
         with tempfile.TemporaryDirectory(prefix=f"o3d_{eng}_exec_") as td:
             receipt = Path(td) / "receipt.json"
-            proc = _run_subprocess(
-                [str(py_exe), str(sp)],
-                env={
-                    "O3D_PARAMS_JSON": json.dumps(script_params),
-                    "O3D_RECEIPT_JSON": str(receipt),
-                },
-                timeout=900.0,
-            )
+            with queue_acquire(lane, queue_dir=cfg.queue_dir, label=f"{eng}:exec:{sp.name}"):
+                proc = _run_subprocess(
+                    [str(py_exe), str(sp)],
+                    env={
+                        "O3D_PARAMS_JSON": json.dumps(script_params),
+                        "O3D_RECEIPT_JSON": str(receipt),
+                    },
+                    timeout=900.0,
+                )
             data = json.loads(receipt.read_text(encoding="utf-8")) if receipt.is_file() else None
             return {
                 "ok": proc.returncode == 0,
@@ -1287,5 +1346,5 @@ def exec_engine_script(
                 "stderr_tail": (proc.stderr or "")[-1000:],
             }
     raise EngineRunError(
-        f"Unsupported exec engine '{engine}'. Expected: blender | houdini | unreal | after_effects | godot | pychrono | genesis | mitsuba | mujoco | pymeshlab | open3d | build123d | pycolmap"
+        f"Unsupported exec engine '{engine}'. Expected: blender | houdini | unreal | after_effects | godot | pychrono | genesis | libuipc | mitsuba | mujoco | pymeshlab | open3d | build123d | pycolmap"
     )

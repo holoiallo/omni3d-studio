@@ -703,4 +703,84 @@ def register_cli(subparsers: Any) -> argparse.ArgumentParser:
     _add_shared_grade_args(p_s)
     p_s.set_defaults(backend="gpu", func=_cmd_sequence)
 
+    def _cmd_satsuei_grade(args: argparse.Namespace) -> int:
+        from o3d.comp.satsuei_post import grade_satsuei_linear
+
+        res = grade_satsuei_linear(
+            args.input,
+            args.out,
+            mask_rgb_path=args.mask_rgb,
+            depth_mist_path=args.depth_mist,
+            pattern=args.pattern,
+            bloom_threshold=args.bloom_threshold,
+            bloom_strength=args.bloom_strength,
+            light_wrap=args.light_wrap,
+            micro_ca_px=args.micro_ca,
+            grain_strength=args.grain,
+            fade_out_frames=args.fade_out_frames,
+            seed=args.seed,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+
+    def _cmd_assemble_cuts(args: argparse.Namespace) -> int:
+        from o3d.comp.satsuei_post import assemble_multi_cut_timeline
+
+        cuts = json.loads(Path(args.timeline).read_text(encoding="utf-8-sig"))
+        res = assemble_multi_cut_timeline(cuts, args.out, fps=args.fps, audio_path=args.audio, crf=args.crf)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+
+    def _cmd_covers(args: argparse.Namespace) -> int:
+        from o3d.comp.satsuei_post import generate_video_covers
+
+        aspects = tuple(a.strip() for a in args.aspects.split(",") if a.strip())
+        res = generate_video_covers(
+            args.keyframe,
+            args.out_dir,
+            title=args.title,
+            subtitle=args.subtitle,
+            badge=args.badge,
+            aspects=aspects,
+            include_clean=not args.no_clean,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+
+    p_sg = sub.add_parser("satsuei-grade", help="Open-source 32-bit linear anime Satsuei optical grade on PNG or sequence (supports MaskRGB + DepthMist)")
+    p_sg.add_argument("input", help="Input PNG image or PNG sequence directory")
+    p_sg.add_argument("--out", "-o", required=True, help="Output PNG or directory")
+    p_sg.add_argument("--mask-rgb", default=None, help="Optional MaskRGB PNG or directory (R=Hero, G=Protect, B=Lights/Sky)")
+    p_sg.add_argument("--depth-mist", default=None, help="Optional 16-bit DepthMist PNG or directory")
+    p_sg.add_argument("--pattern", default="*.png")
+    p_sg.add_argument("--bloom-threshold", type=float, default=0.72)
+    p_sg.add_argument("--bloom-strength", type=float, default=0.16)
+    p_sg.add_argument("--light-wrap", type=float, default=0.10)
+    p_sg.add_argument("--micro-ca", type=float, default=0.6)
+    p_sg.add_argument("--grain", type=float, default=0.012)
+    p_sg.add_argument("--fade-out-frames", type=int, default=0)
+    p_sg.add_argument("--seed", type=int, default=42)
+    p_sg.add_argument("--json", action="store_true")
+    p_sg.set_defaults(func=_cmd_satsuei_grade)
+
+    p_ac = sub.add_parser("assemble-cuts", help="Assemble multi-cut timeline JSON with per-cut transitions into BT.709 H.264")
+    p_ac.add_argument("--timeline", required=True, help="JSON list of {path, duration_s, transition, trans_frames}")
+    p_ac.add_argument("--out", "-o", required=True)
+    p_ac.add_argument("--fps", type=int, default=24)
+    p_ac.add_argument("--audio", default=None)
+    p_ac.add_argument("--crf", type=int, default=14)
+    p_ac.add_argument("--json", action="store_true")
+    p_ac.set_defaults(func=_cmd_assemble_cuts)
+
+    p_cov = sub.add_parser("covers", help="Generate zero-AI-drift 16:9 (1920x1080) & 4:3 (1440x1080) theatrical video covers")
+    p_cov.add_argument("keyframe", help="Rendered master hero keyframe image")
+    p_cov.add_argument("--out-dir", "-o", required=True)
+    p_cov.add_argument("--title", required=True)
+    p_cov.add_argument("--subtitle", default="")
+    p_cov.add_argument("--badge", default="")
+    p_cov.add_argument("--aspects", default="16:9,4:3")
+    p_cov.add_argument("--no-clean", action="store_true")
+    p_cov.add_argument("--json", action="store_true")
+    p_cov.set_defaults(func=_cmd_covers)
+
     return parser

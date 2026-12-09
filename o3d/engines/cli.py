@@ -23,7 +23,6 @@ from o3d.engines.runners import (
     run_houdini_job,
     run_houdini_pyro_to_cycles,
     run_hunyuan3d_shape,
-    run_material_maker_export,
     run_mitsuba_render,
     run_mujoco_sim,
     run_photo_to_pbr,
@@ -151,10 +150,6 @@ def _cmd_run(args: argparse.Namespace) -> int:
             if not args.input:
                 raise EngineRunError("--input image required for pbr")
             res = run_photo_to_pbr(args.input, args.out)
-        elif eng == "material_maker":
-            if not args.input:
-                raise EngineRunError("--input .ptex file required for material_maker")
-            res = run_material_maker_export(args.input, args.out, target=args.target, size=args.size)
         elif eng == "godot":
             if not args.input:
                 raise EngineRunError("--input .glb file required for godot")
@@ -207,6 +202,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 "title": getattr(args, "title", None),
                 "hud_text": getattr(args, "hud", None),
                 "audio_path": getattr(args, "audio", None),
+                "mask_rgb_path": getattr(args, "mask_rgb", None),
+                "depth_mist_path": getattr(args, "depth_mist", None),
+                "ray_center": json.loads(args.ray_center) if getattr(args, "ray_center", None) else None,
                 "start_frame": getattr(args, "start_frame", None),
                 "end_frame": getattr(args, "end_frame", None),
             }
@@ -348,7 +346,7 @@ def register_engines_cli(subparsers: Any) -> argparse.ArgumentParser:
     parser = subparsers.add_parser("engines", help="Inspect and invoke non-Blender & multi-engine 3D backends")
     sub = parser.add_subparsers(dest="engines_cmd", metavar="<action>")
 
-    p_stat = sub.add_parser("status", help="Show live availability and smoke-test status of all 18 registered 3D engines")
+    p_stat = sub.add_parser("status", help="Show live availability and smoke-test status of all registered 3D engines")
     p_stat.add_argument("--smoke", action="store_true", help="Run lightweight headless smoke probes and cache results (24h TTL)")
     p_stat.add_argument("--smoke-force", action="store_true", help="Force re-running headless smoke probes even if cache is fresh")
     p_stat.add_argument("--json", action="store_true")
@@ -362,7 +360,6 @@ def register_engines_cli(subparsers: Any) -> argparse.ArgumentParser:
             "mujoco",
             "pymeshlab",
             "pbr",
-            "material_maker",
             "godot",
             "hunyuan3d",
             "unreal",
@@ -394,13 +391,16 @@ def register_engines_cli(subparsers: Any) -> argparse.ArgumentParser:
     p_run.add_argument("--title", default=None, help="Optional kinetic title text for After Effects finishing")
     p_run.add_argument("--hud", default=None, help="Optional cyberpunk/telemetry HUD text overlay for After Effects")
     p_run.add_argument("--audio", default=None, help="Optional master audio WAV path to embed in After Effects comp")
+    p_run.add_argument("--mask-rgb", default=None, help="Optional MaskRGB PNG sequence first frame for AE multi-pass Satsuei")
+    p_run.add_argument("--depth-mist", default=None, help="Optional 16-bit DepthMist PNG sequence first frame for AE atmospheric mist")
+    p_run.add_argument("--ray-center", default=None, help="Optional JSON [x, y] off-screen center for AE CC Light Rays (e.g. '[2080, 1080]')")
     p_run.add_argument("--start-frame", type=int, default=None, help="Optional aerender start frame (-s)")
     p_run.add_argument("--end-frame", type=int, default=None, help="Optional aerender end frame (-e)")
     p_run.add_argument("--json", action="store_true")
     p_run.set_defaults(func=_cmd_run)
 
-    p_exec = sub.add_parser("exec", help="Execute a custom Agent-authored script inside Blender, Houdini, UE5, After Effects (.jsx), Godot, PyChrono, Genesis, Mitsuba, or MuJoCo")
-    p_exec.add_argument("engine", choices=("blender", "houdini", "unreal", "after_effects", "godot", "pychrono", "genesis", "mitsuba", "mujoco", "pymeshlab", "open3d", "build123d", "pycolmap"))
+    p_exec = sub.add_parser("exec", help="Execute a custom Agent-authored script inside Blender, Houdini, UE5, After Effects (.jsx), Godot, PyChrono, Genesis, libuipc, FlowHMR, ACE-Step, AI3D, Mitsuba, or MuJoCo")
+    p_exec.add_argument("engine", choices=("blender", "houdini", "unreal", "after_effects", "godot", "pychrono", "genesis", "libuipc", "ai3d", "flowhmr", "ace_step", "mitsuba", "mujoco", "pymeshlab", "open3d", "build123d", "pycolmap"))
     p_exec.add_argument("--script", required=True, help="Path to custom .py, .jsx, or .gd script")
     p_exec.add_argument("--blend", default=None, help="Optional .blend file to open before running a Blender script")
     p_exec.add_argument("--silent-ecores", type=int, default=4, help="Efficiency-core thread pin for quiet queued Blender execution (default: 4)")

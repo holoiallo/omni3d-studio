@@ -74,6 +74,9 @@ _FULL_SEQ_RENDER_PATTERNS = (
     re.compile(r"\bblender_render_batch\.mjs\b", re.IGNORECASE),
     re.compile(r"\bo3d\s+render\b", re.IGNORECASE),
     re.compile(r"-m\s+o3d(?:\.cli)?\s+render\b", re.IGNORECASE),
+    re.compile(r"\bo3d\s+npr\s+render\b", re.IGNORECASE),
+    re.compile(r"-m\s+o3d(?:\.cli)?\s+npr\s+render\b", re.IGNORECASE),
+    re.compile(r"\bafter_effects\b[^\n]*--op\s+build_and_render\b", re.IGNORECASE),
 )
 _PREVIEW_EXEMPT_RE = re.compile(
     r"(?:--clay\b|--dry-run\b|--mode\s+(?:keyframes|clay_animatic|qa_plates|temporal|stills)\b)",

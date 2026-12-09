@@ -711,8 +711,33 @@ EXPERT_RECIPES: dict[str, ExpertRecipe] = {
                 "glow_intensity": 0.65,
                 "grain": 0.015,
                 "out_aep": "ae_finishing.aep",
-                "out_path": "ae_finishing.mov",
+                "out_path": "frames/frame_[####].tif",
                 "render": True,
+            },
+            script_body="",
+        ),
+        ExpertRecipe(
+            id="ae_anime_satsuei_multipass",
+            engine="after_effects",
+            title="After Effects 2026 32-Bit Multi-Pass Anime Satsuei (MaskRGB + DepthMist + Lossless TIFF)",
+            domain="D5",
+            description="Assembles a 32-bit float Rec.709 linear .aep using MaskRGB (R=Hero, G=Highlight-Protected Props, B=Lights/Sky) + DepthMist, off-screen CC Light Rays, 3-tier Deep Glow, and Hero Light-Wrap, exporting lossless TIFF sequences (VP-21) for BT.709 H.264 mastering.",
+            default_params={
+                "input_path": "",
+                "mask_rgb_path": "",
+                "depth_mist_path": "",
+                "audio_path": "",
+                "comp_name": "O3D_Satsuei_Multipass",
+                "width": 1920,
+                "height": 1080,
+                "fps": 24,
+                "duration": 5.0,
+                "ray_center": [2080, 1080],
+                "glow_intensity": 0.22,
+                "grain": 0.012,
+                "out_aep": "ae_satsuei_multipass.aep",
+                "out_path": "frames/satsuei_[####].tif",
+                "render": False,
             },
             script_body="",
         ),
@@ -766,6 +791,26 @@ def run_expert_recipe(
                 merged[k] = str(dst / str(merged[k]))
         op = "build_and_render" if merged.get("render", True) else "assemble_finishing"
         res = run_after_effects_job(op, merged)
+        res["recipe_id"] = rec.id
+        return res
+    if rec.id == "ae_anime_satsuei_multipass":
+        from o3d.engines.runners import run_after_effects_render
+
+        for k in ("out_aep", "out_path"):
+            if merged.get(k) and not Path(str(merged[k])).is_absolute():
+                merged[k] = str(dst / str(merged[k]))
+        res = run_after_effects_job("assemble_satsuei_multipass", merged)
+        if merged.get("render", False) and merged.get("out_path"):
+            ren = run_after_effects_render(
+                res.get("aep_path") or merged["out_aep"],
+                merged["out_path"],
+                comp_name=res.get("comp_name") or merged.get("comp_name"),
+                start_frame=merged.get("start_frame"),
+                end_frame=merged.get("end_frame"),
+                om_template=merged.get("om_template"),
+            )
+            res["render"] = ren
+            res["out_path"] = ren["out_path"]
         res["recipe_id"] = rec.id
         return res
     if rec.id == "blender_popreq_vrm_npr":

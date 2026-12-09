@@ -152,7 +152,12 @@ def collect_doctor_report(
 
     mcp_host = os.environ.get("O3D_MCP_HOST", "127.0.0.1")
     try:
-        mcp_port = int(os.environ.get("O3D_MCP_PORT", "9876"))
+        mcp_port = int(
+            os.environ.get("O3D_BLENDER_MCP_PORT")
+            or os.environ.get("O3D_LIVE_PORT")
+            or os.environ.get("O3D_MCP_PORT")
+            or "9876"
+        )
     except ValueError:
         mcp_port = 9876
     mcp_listening = _probe_tcp(mcp_host, mcp_port, timeout=0.2)
@@ -334,7 +339,7 @@ def register_cli(subparsers: Any) -> argparse.ArgumentParser:
     parser.add_argument("--simulate-cpu", action="store_true", help="Simulate CPU-only Tier-B environment")
     parser.add_argument("--smoke", action="store_true", help="Run real headless smoke probes on installed engines and cache results (24h TTL)")
     parser.add_argument("--smoke-force", action="store_true", help="Ignore fresh smoke cache and re-run smoke probes")
-    parser.add_argument("--smoke-engines", default=None, help="Comma-separated engine IDs to smoke-test (e.g. houdini,material_maker)")
+    parser.add_argument("--smoke-engines", default=None, help="Comma-separated engine IDs to smoke-test (e.g. houdini,flowhmr,libuipc,ace_step)")
     parser.set_defaults(func=_handle_cli)
     return parser
 

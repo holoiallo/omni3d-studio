@@ -1,6 +1,6 @@
 # Open-Source Non-Blender 3D Engines Playbook (D1–D7)
 
-Practical recipes and pitfalls for Omni3D Studio's 11 installed open-source non-Blender 3D engines.
+Practical recipes and pitfalls for Omni3D Studio's installed open-source non-Blender 3D engines.
 
 ---
 
@@ -10,7 +10,7 @@ Practical recipes and pitfalls for Omni3D Studio's 11 installed open-source non-
   1. Generate raw `.glb`: `o3d engines run hunyuan3d --input concept.png --out raw.glb --steps 20 --octree 256 --json`
   2. Clean & decimate via **PyMeshLab**: `o3d engines run pymeshlab --input raw.glb --out clean.glb --op clean_remesh --target-faces 12000 --json`
   3. Unwrap clean 0%-overlap UVs via **xatlas**: `o3d foundry unwrap --input clean.glb --out uv.glb --json`
-  4. Generate PBR textures via **Material Maker** or **Photo-to-PBR**: `o3d engines run pbr --input tex_ref.png --out ./pbr_maps --json`
+  4. Generate PBR textures via **Photo-to-PBR** or `o3d hub` CC0 PBR: `o3d engines run pbr --input tex_ref.png --out ./pbr_maps --json`
   5. Validate real-time import in **Godot 4**: `o3d engines run godot --input uv.glb --json`
 
 ## 2. Mitsuba 3 (Blender-Free GPU Path Tracer — D1/D5)
@@ -18,12 +18,11 @@ Practical recipes and pitfalls for Omni3D Studio's 11 installed open-source non-
 - **Built-in CLI**: `o3d engines run mitsuba --input model.glb --out render.png --width 1280 --height 720 --spp 64 --json`
 - **Custom Scene Script**: `o3d engines exec mitsuba --script my_scene.py --json` (uses `mi.set_variant("cuda_ad_rgb")` with fallback to `"scalar_rgb"`). Note: Mitsuba uses **`+Y` up**.
 
-## 3. Material Maker 1.8 & Photo-to-PBR (Materials — D1/D2/D5)
-- **Material Maker CLI (Procedural `.ptex` -> 2K/4K PBR maps)**:
-  `o3d engines run material_maker --input graph.ptex --out ./textures --target Blender --size 2048 --json`
-  *(Targets supported: `Blender`, `Godot`, `Unreal`, `Unity`)*.
+## 3. Photo-to-PBR & `o3d hub` CC0 Materials (Materials — D1/D2/D5)
 - **Photo-to-PBR (Offline Albedo/Photo -> 5-map PBR set)**:
   `o3d engines run pbr --input photo.png --out ./pbr --json` (emits `_albedo`, `_height`, `_normal`, `_roughness`, `_ao` PNGs).
+- **Online CC0 PBR (`o3d hub`)**:
+  `o3d hub search "brushed metal" --kind materials --json` -> `o3d hub get ambientcg <id> --out ./pbr --json`.
 
 ## 4. PyMeshLab & Open3D (Mesh Hygiene & Point Clouds — D2/D6/D7)
 - **PyMeshLab**: Handles `.glb`, `.gltf`, `.obj`, `.ply`, `.stl` transparently (`o3d` auto-converts `.glb` via `.ply`). Operations: `clean_remesh`, `decimate`, `isotropic_remesh`, `poisson`.

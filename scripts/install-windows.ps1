@@ -3,8 +3,8 @@
     Omni3D Studio Windows Bootstrap Installer (PowerShell 5.1 & 7+ compatible).
 .DESCRIPTION
     Installs Omni3D Studio into an isolated O3D_HOME virtual environment (default: %USERPROFILE%\.omni3d),
-    optionally provisions on-demand 3D software (Blender, FFmpeg, FreeCAD, Godot, Material Maker,
-    Instant Meshes, Natron, Python physics/CAD/mesh engines) and curated CC0 starter asset packs,
+    optionally provisions on-demand 3D software (Blender, FFmpeg, gltfpack, Godot,
+    Rhubarb Lip Sync, Brush 3DGS, Python physics/CAD/mesh engines) and curated CC0 starter asset packs,
     registers detected AI Agent Harnesses, and safely adds `o3d` to Windows User PATH.
 .EXAMPLE
     # Interactive wizard (recommended for first-time Windows users)
@@ -142,12 +142,12 @@ function Prompt-InteractiveChoices {
     Write-Host ""
     Write-Host "Optional 3D Software & Engines (comma-separated numbers, Enter to skip):" -ForegroundColor Yellow
     Write-Host "  [1] core           - Blender (>=4.2) + FFmpeg + gltfpack (winget / portable)"
-    Write-Host "  [2] cad            - FreeCAD + Build123d / Manifold3D / CoACD"
-    Write-Host "  [3] mesh           - Instant Meshes + PyMeshLab / Open3D / xatlas"
-    Write-Host "  [4] lookdev        - Material Maker + Natron (32-bit EXR compositor)"
-    Write-Host "  [5] vfx            - MuJoCo + NVIDIA Warp + Natron + Houdini Apprentice guide"
+    Write-Host "  [2] cad            - Build123d / Manifold3D / CoACD (parametric STEP/STL/USD)"
+    Write-Host "  [3] mesh           - PyMeshLab / Open3D / xatlas / gltfpack"
+    Write-Host "  [4] lookdev        - Photo-to-PBR + Mitsuba 3 + Blender GPU EXR Compositor"
+    Write-Host "  [5] vfx            - MuJoCo + Houdini Apprentice guide (+ optional Genesis/PyChrono)"
     Write-Host "  [6] realtime       - Godot 4 + Brush (3DGS) + gltfpack"
-    Write-Host "  [7] character      - Rhubarb Lip Sync + Instant Meshes + PyMeshLab"
+    Write-Host "  [7] character      - Rhubarb Lip Sync + PyMeshLab (+ optional FlowHMR/HY-Motion/libuipc)"
     Write-Host "  [8] photogrammetry - pycolmap + Brush (3DGS)"
     $sChoice = Read-Host "Software presets (e.g. 1 or 1,2,4 | Enter=skip)"
     if ($sChoice.Trim()) {

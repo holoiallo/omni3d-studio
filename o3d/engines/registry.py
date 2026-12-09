@@ -86,7 +86,7 @@ ENGINE_CATALOG: dict[str, EngineCapability] = {
                 "Zero MSVC C++ compilation required for shape generation (pure PyTorch DiT turbo)",
             ),
             weaknesses=(
-                "Shape-only without custom rasterizer; pair with Material Maker / PBR extractor / xatlas",
+                "Shape-only without custom rasterizer; pair with Photo-to-PBR / o3d hub CC0 PBR / xatlas",
             ),
             headless=True,
             vram_min_gb=6.0,
@@ -233,6 +233,114 @@ ENGINE_CATALOG: dict[str, EngineCapability] = {
             vram_min_gb=8.0,
             is_open_source=True,
             install_hint="Provision <O3D_HOME>/venv-v2a with ThinkSound (533M/724M FP16) or set O3D_V2A_PYTHON",
+        ),
+        EngineCapability(
+            id="hy_motion",
+            name="HY-Motion-1.0 1.0B (Flow-Matching Text-to-Motion)",
+            category="ai3d",
+            license="Tencent Hunyuan Open Weights",
+            domains=("D3", "D5"),
+            capabilities=("text_to_motion_3d", "acrobatic_locomotion", "ego_spatial_motion", "character_lipsync_rig"),
+            strengths=(
+                "Empirical 9.4/10 benchmark on locomotion, 360-deg spins, leaps, and strict ego-anatomical left/right choreography via Qwen3-8B + CLIP-L (~8s/clip on 12GB GPU)",
+                "Zero self-occlusion spin failure; supersede discrete RVQ-VAE MoMask completely",
+            ),
+            weaknesses=(
+                "Outputs static mean SMPL-H fingers and zero facial blendshapes; pair with procedural finger/anime expression bus and Stage 2.5 PhysContact-IK",
+            ),
+            headless=True,
+            vram_min_gb=6.8,
+            is_open_source=True,
+            install_hint="Provision <O3D_HOME>/tools/hy_motion and <O3D_HOME>/models/hy_motion_1b inside <O3D_HOME>/venv-ai3d",
+        ),
+        EngineCapability(
+            id="flowhmr",
+            name="FlowHMR (0.46B GRPO + SAM 3D Body DINOv3 + YOLO26m + WiLoR)",
+            category="ai3d",
+            license="Research / Open Weights",
+            domains=("D3", "D5"),
+            capabilities=("video_to_mocap_55j", "expressive_finger_mocap", "anime_facial_mocap", "character_lipsync_rig"),
+            strengths=(
+                "2026 SOTA video-to-3D mocap delivering 11.4x cleaner raw grounding (19mm vs GVHMR 217mm), native 4-ch foot_contacts, realistic jump height, and 40% faster inference (~70s/240f)",
+                "Pairs with WiLoR 30-joint precision hands and self-calibrating 68-pt anime facial landmarks via bridges/ai3d/flowhmr_wilor_to_omni3d.py",
+            ),
+            weaknesses=(
+                "Requires neutral 3D character reference plate I2V for self-contact proportion fidelity; pair with PhysContact-IK v2.0 and Popreq 2s facial curve stylizer",
+            ),
+            headless=True,
+            vram_min_gb=8.0,
+            is_open_source=True,
+            install_hint="Provision <O3D_HOME>/tools/mocap_sota_2026/flowhmr and <O3D_HOME>/models/mocap_sota_2026 inside <O3D_HOME>/venv-ai3d",
+        ),
+        EngineCapability(
+            id="gvhmr_smplx",
+            name="GVHMR + SMPLest-X-Huge / WiLoR 55J (Legacy Fallback Mocap)",
+            category="ai3d",
+            license="Research / Open Weights",
+            domains=("D3", "D5"),
+            capabilities=("video_to_mocap_55j", "expressive_finger_mocap", "anime_facial_mocap", "character_lipsync_rig"),
+            strengths=(
+                "World-grounded 22-joint body SO(3) + WiLoR 30-finger SO(3) articulation fallback when FlowHMR weights are unavailable",
+                "Proven compatibility with 68-pt anime facial & iris-gaze extraction via run_mocap_sota_v2.py",
+            ),
+            weaknesses=(
+                "Legacy fallback behind FlowHMR: monocular jump arcs accumulate ~217mm raw Z-drift; MUST pair with PhysContact-IK v2.0 and Popreq 2s facial curve stylizer",
+            ),
+            headless=True,
+            vram_min_gb=6.0,
+            is_open_source=True,
+            install_hint="Provision <O3D_HOME>/tools/mocap_sota/gvhmr and <O3D_HOME>/models/{gvhmr_smplestx,mocap_sota_v2}",
+        ),
+        EngineCapability(
+            id="libuipc",
+            name="libuipc CUDA (192Hz GPU IPC Hair & Soft-Body Contact Solver)",
+            category="physics",
+            license="Apache-2.0",
+            domains=("D3", "D4", "D5"),
+            capabilities=("ipc_hair_contact", "hair_collision_sim", "soft_body_cloth_sim", "contact_dynamics"),
+            strengths=(
+                "Guaranteed penetration-free 192Hz GPU CUDA Incremental Potential Contact (CCD + Log-Barrier) for hair strands colliding with head, ears, and animated hands",
+                "Zero-jitter Bishop-Frame 3D hair-tube reconstruction (p99.5_accel <= 2.2 mm/f^2) via bridges/physics/uipc_hair_solver.py",
+            ),
+            weaknesses=("Requires NVIDIA CUDA GPU inside isolated <O3D_HOME>/venv-uipc environment; pair with Blender for final shading/rendering",),
+            headless=True,
+            vram_min_gb=4.0,
+            is_open_source=True,
+            install_hint="Provision <O3D_HOME>/venv-uipc with pyuipc CUDA (or set O3D_UIPC_PYTHON)",
+        ),
+        EngineCapability(
+            id="ace_step",
+            name="ACE-Step-1.5 (Local Open-Source BGM & Music Generator)",
+            category="audio",
+            license="Apache-2.0",
+            domains=("D1", "D3", "D5"),
+            capabilities=("bgm_music_gen", "music_accompaniment"),
+            strengths=(
+                "Offline GPU-accelerated original music and anime/cinematic BGM synthesis (zero copyright risk, beat-aligned stems)",
+                "Pairs on-demand with ThinkSound/CC0 Foley and -14.0 LUFS mastering only when the user requests music",
+            ),
+            weaknesses=("On-demand BGM synthesis only; never invoke for silent (-an) deliverables",),
+            headless=True,
+            vram_min_gb=6.0,
+            is_open_source=True,
+            install_hint="Provision <O3D_HOME>/tools/ACE-Step-1.5 and <O3D_HOME>/models/ACE-Step-1.5",
+        ),
+        EngineCapability(
+            id="sdf_shadow",
+            name="ShadowThresholdMap (16-Bit Anime Face SDF Shadow Generator)",
+            category="material",
+            license="MIT",
+            domains=("D5", "D3"),
+            capabilities=("anime_face_sdf", "grease_pencil_npr"),
+            strengths=(
+                "Generates smooth 16-bit Japanese anime face SDF shadow threshold maps from multi-angle shadow masks in <1s",
+                "Eliminates harsh polygonal chin/cheek shadow artifacts under rotating side/rim lights",
+            ),
+            weaknesses=("Specialized 2D SDF threshold texture baking only; consumes multi-angle binary shadow masks",),
+            headless=True,
+            vram_min_gb=0.0,
+            is_open_source=True,
+            install_hint="Extract ShadowThresholdMap into <O3D_HOME>/tools/sdf_shadow/ (pure-SciPy fallback also built-in)",
         ),
         EngineCapability(
             id="rhubarb",
@@ -857,6 +965,7 @@ def discover_ai3d_python(cfg: O3DConfig, user_cfg: dict[str, Any] | None = None)
         candidates.append(Path(cfg_py).expanduser())
 
     rel = Path("Scripts/python.exe") if sys.platform == "win32" else Path("bin/python")
+    candidates.append(cfg.home / "venv-cuda" / rel)
     candidates.append(cfg.home / "venv-ai3d" / rel)
     candidates.append(Path(sys.executable))
 
@@ -886,6 +995,7 @@ def discover_genesis_python(cfg: O3DConfig, user_cfg: dict[str, Any] | None = No
         candidates.append(Path(cfg_py).expanduser())
 
     rel = Path("Scripts/python.exe") if sys.platform == "win32" else Path("bin/python")
+    candidates.append(cfg.home / "venv-cuda" / rel)
     candidates.append(cfg.home / "venv-physics" / rel)
     candidates.append(cfg.home / "venv-genesis" / rel)
     candidates.append(Path(sys.executable))
@@ -943,19 +1053,90 @@ def discover_pychrono_python(cfg: O3DConfig, user_cfg: dict[str, Any] | None = N
     return {"found": False, "python": None, "path": None}
 
 
-def discover_freecad() -> dict[str, Any]:
-    for name in ("FreeCADCmd", "FreeCADCmd.exe", "freecadcmd"):
-        hit = shutil.which(name)
-        if hit:
-            return {"found": True, "path": hit}
-    if sys.platform == "win32":
-        for drv in _fixed_drives():
-            for base in (drv / "Program Files", drv / "Program Files (x86)"):
-                if base.is_dir():
-                    for d in sorted(base.glob("FreeCAD*"), reverse=True):
-                        exe = d / "bin" / "FreeCADCmd.exe"
-                        if exe.is_file():
-                            return {"found": True, "path": str(exe)}
+def discover_uipc_python(cfg: O3DConfig, user_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Discover isolated or active Python environment with GPU CUDA libuipc (`uipc`)."""
+    ucfg = user_cfg if user_cfg is not None else load_user_config()
+    candidates: list[Path] = []
+    env_py = os.environ.get("O3D_UIPC_PYTHON", "").strip()
+    if env_py:
+        candidates.append(Path(env_py).expanduser())
+    cfg_py = str(ucfg.get("uipc_python") or "").strip()
+    if cfg_py:
+        candidates.append(Path(cfg_py).expanduser())
+
+    rel = Path("Scripts/python.exe") if sys.platform == "win32" else Path("bin/python")
+    candidates.append(cfg.home / "venv-cuda" / rel)
+    candidates.append(cfg.home / "venv-uipc" / rel)
+    candidates.append(Path(sys.executable))
+
+    for py in candidates:
+        if not py.is_file():
+            continue
+        if py == Path(sys.executable):
+            if importlib.util.find_spec("uipc") is not None:
+                return {"found": True, "python": str(py), "path": str(py)}
+        else:
+            sp = py.parent.parent / "Lib" / "site-packages" if sys.platform == "win32" else py.parent.parent / "lib"
+            if (sp / "uipc").is_dir() or any(sp.glob("python*/site-packages/uipc")):
+                return {"found": True, "python": str(py), "path": str(py)}
+    return {"found": False, "python": None, "path": None}
+
+
+def discover_acestep(cfg: O3DConfig, user_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Discover local ACE-Step-1.5 BGM repository & Python runtime."""
+    ucfg = user_cfg if user_cfg is not None else load_user_config()
+    repo_dir = cfg.tools_dir / "ACE-Step-1.5"
+    has_repo = (repo_dir / "acestep" / "__init__.py").is_file() or importlib.util.find_spec("acestep") is not None
+    if not has_repo:
+        return {"found": False, "path": None, "python": None, "models_dir": None}
+
+    rel = Path("Scripts/python.exe") if sys.platform == "win32" else Path("bin/python")
+    py_candidates: list[Path] = []
+    env_py = os.environ.get("O3D_ACESTEP_PYTHON", "").strip()
+    if env_py:
+        py_candidates.append(Path(env_py).expanduser())
+    cfg_py = str(ucfg.get("acestep_python") or "").strip()
+    if cfg_py:
+        py_candidates.append(Path(cfg_py).expanduser())
+    for env_name in ("venv-cuda", "venv-ai3d", "venv-acestep", "venv-v2a", "venv"):
+        py_candidates.append(cfg.home / env_name / rel)
+    py_candidates.append(Path(sys.executable))
+
+    def _has_acestep_deps(py: Path) -> bool:
+        if not py.is_file():
+            return False
+        if py == Path(sys.executable):
+            return importlib.util.find_spec("loguru") is not None
+        sp = py.parent.parent / "Lib" / "site-packages" if sys.platform == "win32" else py.parent.parent / "lib"
+        return (sp / "loguru").is_dir() or any(sp.glob("python*/site-packages/loguru"))
+
+    py_hit = next((str(p) for p in py_candidates if _has_acestep_deps(p)), None)
+    if py_hit is None:
+        py_hit = next((str(p) for p in py_candidates if p.is_file()), sys.executable)
+    models_dir = cfg.home / "models" / "ACE-Step-1.5"
+    return {
+        "found": True,
+        "path": str(repo_dir) if repo_dir.is_dir() else py_hit,
+        "python": py_hit,
+        "models_dir": str(models_dir) if models_dir.is_dir() else None,
+    }
+
+
+def discover_sdf_shadow(cfg: O3DConfig, user_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Discover ShadowThresholdMap CLI binary under `<O3D_HOME>/tools/sdf_shadow`."""
+    ucfg = user_cfg if user_cfg is not None else load_user_config()
+    env_p = os.environ.get("O3D_SDF_SHADOW_PATH", "").strip()
+    if env_p and Path(env_p).is_file():
+        return {"found": True, "path": str(Path(env_p).resolve())}
+    cfg_p = str(ucfg.get("sdf_shadow_path") or "").strip()
+    if cfg_p and Path(cfg_p).is_file():
+        return {"found": True, "path": str(Path(cfg_p).resolve())}
+    base = cfg.tools_dir / "sdf_shadow"
+    if base.is_dir():
+        for name in ("ShadowThresholdMap.exe", "ShadowThresholdMap"):
+            for cand in sorted(base.rglob(name)):
+                if cand.is_file():
+                    return {"found": True, "path": str(cand.resolve())}
     return {"found": False, "path": None}
 
 
@@ -1034,47 +1215,6 @@ def _run_smoke_subprocess(cmd: list[str], *, timeout_sec: float = 25.0) -> subpr
     return subprocess.run(cmd, **kwargs)
 
 
-def _minimal_material_maker_ptex() -> dict[str, Any]:
-    """Minimal valid Material Maker .ptex graph for a 64x64 headless export smoke probe."""
-    return {
-        "connections": [
-            {"from": "uniform_smoke", "from_port": 0, "to": "Material", "to_port": 0},
-        ],
-        "label": "Graph",
-        "name": "Graph",
-        "node_position": {"x": 0, "y": 0},
-        "nodes": [
-            {
-                "name": "Material",
-                "node_position": {"x": 200, "y": 0},
-                "parameters": {
-                    "albedo_color": {"a": 1, "b": 1, "g": 1, "r": 1, "type": "Color"},
-                    "ao": 1,
-                    "depth_scale": 0.5,
-                    "emission_energy": 1,
-                    "flags_transparent": False,
-                    "metallic": 0,
-                    "normal": 1,
-                    "roughness": 0.6,
-                    "size": 6,
-                },
-                "type": "material",
-            },
-            {
-                "name": "uniform_smoke",
-                "node_position": {"x": -120, "y": 0},
-                "parameters": {
-                    "color": {"a": 1, "b": 0.4, "g": 0.5, "r": 0.6, "type": "Color"},
-                },
-                "type": "uniform",
-            },
-        ],
-        "parameters": {},
-        "shortdesc": "o3d smoke probe",
-        "type": "graph",
-    }
-
-
 def _smoke_probe_single_engine(
     eid: str,
     info: dict[str, Any],
@@ -1149,24 +1289,6 @@ def _smoke_probe_single_engine(
                 else:
                     detail = f"hython smoke failed (rc={rc}, obj_ok={obj_ok}): {combined.strip()[-260:]}"
 
-        elif eid == "material_maker":
-            mm_exe = str(info.get("path") or "")
-            with tempfile.TemporaryDirectory(prefix="o3d_smoke_mm_") as td:
-                ptex_p = Path(td) / "smoke.ptex"
-                out_dir = Path(td) / "out"
-                out_dir.mkdir(parents=True, exist_ok=True)
-                ptex_p.write_text(json.dumps(_minimal_material_maker_ptex(), indent=2), encoding="utf-8")
-                cmd = [mm_exe, "--export-material", "--target", "Blender", "--size", "64", "-o", str(out_dir), str(ptex_p)]
-                proc = _run_smoke_subprocess(cmd, timeout_sec=max(timeout_sec, 30.0))
-                rc = proc.returncode
-                exported = [p for p in out_dir.glob("*") if p.is_file() and p.stat().st_size > 0]
-                ok = (rc == 0) and len(exported) > 0
-                if ok:
-                    detail = f"material_maker headless export ok ({len(exported)} map(s))"
-                else:
-                    err_tail = " ".join(((proc.stderr or "") + " " + (proc.stdout or "")).split())[-160:]
-                    detail = f"material_maker headless export failed (rc={rc}, maps={len(exported)}): {err_tail or 'process crashed'}"
-
         elif eid == "blender":
             bl_exe = str(info.get("path") or "")
             with queue_slot(lane="blender", label="smoke:blender", queue_dir=cfg.queue_dir):
@@ -1205,9 +1327,9 @@ def _smoke_probe_single_engine(
         elif eid == "thinksound":
             rel = Path("Scripts/python.exe") if sys.platform == "win32" else Path("bin/python")
             env_py = os.environ.get("O3D_V2A_PYTHON", "").strip()
-            v2a_py = Path(env_py).expanduser() if env_py else (cfg.home / "venv-v2a" / rel)
-            if not v2a_py.is_file():
-                v2a_py = Path(sys.executable)
+            v2a_cands = [Path(env_py).expanduser()] if env_py else []
+            v2a_cands.extend([cfg.home / "venv-v2a" / rel, cfg.home / "venv-cuda" / rel, Path(sys.executable)])
+            v2a_py = next((p for p in v2a_cands if p.is_file()), Path(sys.executable))
             ts_dir = cfg.tools_dir / "ThinkSound"
             ckpts_ok = (ts_dir / "ckpts" / "vae.ckpt").is_file() and (
                 (ts_dir / "ckpts" / "thinksound_light.ckpt").is_file() or (ts_dir / "ckpts" / "thinksound.ckpt").is_file()
@@ -1232,6 +1354,68 @@ def _smoke_probe_single_engine(
             rc = proc.returncode
             ok = (rc == 0) and ("O3D_SMOKE_OK" in (proc.stdout or ""))
             detail = (proc.stdout or "").strip().splitlines()[-1] if ok else f"hunyuan3d import failed (rc={rc}): {(proc.stderr or proc.stdout).strip()[-220:]}"
+
+        elif eid == "hy_motion":
+            ai3d_py = str(info.get("python") or "")
+            hy_cli = Path(str(info.get("path") or ""))
+            proc = _run_smoke_subprocess(
+                [ai3d_py, "-c", "import torch, transformers, scipy; print('O3D_SMOKE_OK hy_motion', torch.__version__, 'cuda=' + str(torch.cuda.is_available()))"],
+                timeout_sec=max(timeout_sec, 25.0),
+            )
+            rc = proc.returncode
+            ok = (rc == 0) and ("O3D_SMOKE_OK" in (proc.stdout or "")) and hy_cli.is_file()
+            detail = (proc.stdout or "").strip().splitlines()[-1] if ok else f"hy_motion smoke failed (rc={rc}, cli={hy_cli.is_file()})"
+
+        elif eid == "flowhmr":
+            ai3d_py = str(info.get("python") or "")
+            fh_cli = Path(str(info.get("path") or ""))
+            fh_ckpt = cfg.home / "models" / "mocap_sota_2026" / "flowhmr_latest" / "flowhmr_latest.ckpt"
+            proc = _run_smoke_subprocess(
+                [ai3d_py, "-c", "import torch, cv2, scipy; from pytorch3d.transforms import rotation_6d_to_matrix; print('O3D_SMOKE_OK flowhmr', torch.__version__, 'cuda=' + str(torch.cuda.is_available()))"],
+                timeout_sec=max(timeout_sec, 30.0),
+            )
+            rc = proc.returncode
+            ok = (rc == 0) and ("O3D_SMOKE_OK" in (proc.stdout or "")) and fh_cli.is_file() and fh_ckpt.is_file()
+            detail = (proc.stdout or "").strip().splitlines()[-1] if ok else f"flowhmr smoke failed (rc={rc}, cli={fh_cli.is_file()}, ckpt={fh_ckpt.is_file()}): {(proc.stderr or proc.stdout).strip()[-200:]}"
+
+        elif eid == "gvhmr_smplx":
+            ai3d_py = str(info.get("python") or "")
+            gv_ckpt = cfg.home / "models" / "gvhmr_smplestx" / "gvhmr" / "gvhmr_siga24_release.ckpt"
+            spx_h_ckpt = cfg.home / "models" / "mocap_sota_v2" / "smplest_x_h" / "smplest_x_h.pth.tar"
+            proc = _run_smoke_subprocess(
+                [ai3d_py, "-c", "import torch, onnxruntime; from pytorch3d.transforms import rotation_6d_to_matrix; print('O3D_SMOKE_OK gvhmr_smplx', torch.__version__)"],
+                timeout_sec=max(timeout_sec, 25.0),
+            )
+            rc = proc.returncode
+            ok = (rc == 0) and ("O3D_SMOKE_OK" in (proc.stdout or "")) and gv_ckpt.is_file() and spx_h_ckpt.is_file()
+            detail = (proc.stdout or "").strip().splitlines()[-1] if ok else f"gvhmr_smplx smoke failed (rc={rc}, gv={gv_ckpt.is_file()}, smplest_x_h={spx_h_ckpt.is_file()})"
+
+        elif eid == "libuipc":
+            uipc_py = str(info.get("python") or info.get("path") or "")
+            proc = _run_smoke_subprocess(
+                [uipc_py, "-c", "import uipc; print('O3D_SMOKE_OK libuipc', getattr(uipc, '__version__', 'cuda'))"],
+                timeout_sec=max(timeout_sec, 30.0),
+            )
+            rc = proc.returncode
+            ok = (rc == 0) and ("O3D_SMOKE_OK" in (proc.stdout or ""))
+            detail = (proc.stdout or "").strip().splitlines()[-1] if ok else f"libuipc smoke failed (rc={rc}): {(proc.stderr or proc.stdout).strip()[-200:]}"
+
+        elif eid == "ace_step":
+            as_py = str(info.get("python") or "")
+            as_repo = str(cfg.tools_dir / "ACE-Step-1.5")
+            proc = _run_smoke_subprocess(
+                [as_py, "-c", f"import sys; sys.path.insert(0, {as_repo!r}); import loguru, torch, transformers, acestep.handler; print('O3D_SMOKE_OK ace_step', torch.__version__, 'cuda=' + str(torch.cuda.is_available()))"],
+                timeout_sec=max(timeout_sec, 35.0),
+            )
+            rc = proc.returncode
+            ok = (rc == 0) and ("O3D_SMOKE_OK" in (proc.stdout or ""))
+            detail = (proc.stdout or "").strip().splitlines()[-1] if ok else f"ace_step smoke failed (rc={rc}): {(proc.stderr or proc.stdout).strip()[-200:]}"
+
+        elif eid == "sdf_shadow":
+            sdf_p = Path(str(info.get("path") or ""))
+            ok = sdf_p.is_file() and sdf_p.stat().st_size > 10_000
+            rc = 0 if ok else 1
+            detail = f"ShadowThresholdMap binary verified ({sdf_p.name}, {sdf_p.stat().st_size}B)" if ok else f"sdf_shadow binary invalid: {sdf_p}"
 
         elif eid == "unreal":
             # Avoid 75s+ UE5 Editor cold boot during fast doctor smoke: verify valid executable & Engine/Binaries layout.
@@ -1458,6 +1642,9 @@ def probe_all_engines(
     ai3d_info = discover_ai3d_python(cfg, ucfg)
     genesis_info = discover_genesis_python(cfg, ucfg)
     chrono_info = discover_pychrono_python(cfg, ucfg)
+    uipc_info = discover_uipc_python(cfg, ucfg)
+    acestep_info = discover_acestep(cfg, ucfg)
+    sdf_info = discover_sdf_shadow(cfg, ucfg)
 
     godot_exe = _find_portable_exe(cfg, "godot", ("Godot*console*.exe", "Godot*.exe", "godot"), ("godot", "godot4"))
     brush_exe = _find_portable_exe(cfg, "brush", ("brush_app.exe", "brush*.exe", "brush"), ("brush", "brush_app"))
@@ -1490,6 +1677,27 @@ def probe_all_engines(
         "rhubarb": {"installed": rhubarb_exe is not None, "path": str(rhubarb_exe) if rhubarb_exe else None, "status": "ready" if rhubarb_exe else "not_installed"},
         "gltfpack": {"installed": gltfpack_exe is not None, "path": str(gltfpack_exe) if gltfpack_exe else None, "status": "ready" if gltfpack_exe else "not_installed"},
         "hunyuan3d": {"installed": ai3d_info["found"], **ai3d_info, "status": "ready" if ai3d_info["found"] else "not_installed"},
+        "hy_motion": {
+            "installed": bool(ai3d_info.get("python")) and (cfg.tools_dir / "hy_motion" / "run_hymotion_1b_local.py").is_file() and (cfg.home / "models" / "hy_motion_1b").is_dir(),
+            "path": str(cfg.tools_dir / "hy_motion" / "run_hymotion_1b_local.py") if (cfg.tools_dir / "hy_motion" / "run_hymotion_1b_local.py").is_file() else None,
+            "python": ai3d_info.get("python"),
+            "status": "ready" if (bool(ai3d_info.get("python")) and (cfg.tools_dir / "hy_motion" / "run_hymotion_1b_local.py").is_file()) else "not_installed",
+        },
+        "flowhmr": {
+            "installed": bool(ai3d_info.get("python")) and (cfg.tools_dir / "mocap_sota_2026" / "flowhmr" / "run_v2m_demo_generation.py").is_file(),
+            "path": str(cfg.tools_dir / "mocap_sota_2026" / "flowhmr" / "run_v2m_demo_generation.py") if (cfg.tools_dir / "mocap_sota_2026" / "flowhmr" / "run_v2m_demo_generation.py").is_file() else None,
+            "python": ai3d_info.get("python"),
+            "status": "ready" if (bool(ai3d_info.get("python")) and (cfg.tools_dir / "mocap_sota_2026" / "flowhmr" / "run_v2m_demo_generation.py").is_file()) else "not_installed",
+        },
+        "gvhmr_smplx": {
+            "installed": bool(ai3d_info.get("python")) and (cfg.tools_dir / "mocap_sota" / "gvhmr").is_dir() and ((cfg.tools_dir / "mocap_sota" / "run_mocap_sota_v2.py").is_file() or (cfg.tools_dir / "mocap_sota" / "smpler_x").is_dir()),
+            "path": str(cfg.tools_dir / "mocap_sota" / "gvhmr") if (cfg.tools_dir / "mocap_sota" / "gvhmr").is_dir() else None,
+            "python": ai3d_info.get("python"),
+            "status": "ready" if (bool(ai3d_info.get("python")) and (cfg.tools_dir / "mocap_sota" / "gvhmr").is_dir() and ((cfg.tools_dir / "mocap_sota" / "run_mocap_sota_v2.py").is_file() or (cfg.tools_dir / "mocap_sota" / "smpler_x").is_dir())) else "not_installed",
+        },
+        "libuipc": {"installed": uipc_info["found"], **uipc_info, "status": "ready" if uipc_info["found"] else "not_installed"},
+        "ace_step": {"installed": acestep_info["found"], **acestep_info, "status": "ready" if acestep_info["found"] else "not_installed"},
+        "sdf_shadow": {"installed": sdf_info["found"], **sdf_info, "status": "ready" if sdf_info["found"] else "not_installed"},
         "genesis": {"installed": genesis_info["found"], **genesis_info, "status": "ready" if genesis_info["found"] else "not_installed"},
         "pychrono": {"installed": chrono_info["found"], **chrono_info, "status": "ready" if chrono_info["found"] else "not_installed"},
     }

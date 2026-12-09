@@ -1006,7 +1006,7 @@ class ColabClient:
             {
                 "protocolVersion": "2025-06-18",
                 "capabilities": {},
-                "clientInfo": {"name": "omni3d-studio", "version": "0.1.0"},
+                "clientInfo": {"name": "omni3d-studio", "version": "0.2.0"},
             },
         )
         try:
