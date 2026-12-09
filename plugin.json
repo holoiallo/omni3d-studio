@@ -5,10 +5,10 @@
   "description": "All-in-one cross-harness, hardware-decoupled, MIT-licensed 3D Agent Skill suite (`/omni3d`) covering D1-D7 multi-engine production, empirical NPR/Anime mocap & 3-tier physics (FlowHMR + libuipc CUDA), AE 32-bit Multi-Pass Satsuei, o3d CLI, omni3d-mcp server, and /chiaki bridge.",
   "license": "MIT",
   "skills": [
-    "skills/omni3d/SKILL.md"
+    "SKILL.md"
   ],
   "commands": [
-    "skills/omni3d/SKILL.md"
+    "commands/omni3d/SKILL.md"
   ],
   "agents": [
     "agents/o3d-foundry.md",

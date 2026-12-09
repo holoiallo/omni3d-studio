@@ -13,7 +13,7 @@ This catalog documents the verified open-source 3D projects, zero-auth free onli
 | `polyhaven` | `hdri`, `textures`, `materials`, `models` | No | `CC0` | Fetches full PBR map bundles (`Diffuse`, `nor_gl`, `Rough`, `arm`, `Displacement`, `AO`) or complete `.gltf` + `include` companion `.bin`/textures preserving relative paths. |
 | `ambientcg` | `materials`, `textures`, `hdri`, `models` | No | `CC0` | Downloads single-asset ZIP (`1k`/`2k`/`4k`), safely extracts with zip-slip/zip-bomb guards into `unpacked/`, and auto-indexes `pbr_maps` (`albedo`, `normal`, `roughness`, `metallic`, `ao`, `displacement`). |
 | `quaternius` | `models` | No | `CC0` | Caches GitHub tree index of **1,545 stylized/modular `.glb` models** (`trebeljahr/quaternius-showcase`), downloads only the requested `.glb` via `raw.githubusercontent.com`. |
-| `materialmaker` | `materials`, `textures` | No | `CC0` / `CC-BY` | Searches **2,000+ procedural `.ptex` materials** (`www.materialmaker.org/api/getMaterials`), fetches single `.ptex` graph on demand for headless export via `o3d engines run material_maker`. |
+| `materialmaker` | `materials`, `textures` | No | `CC0` / `CC-BY` | Searches **2,000+ procedural `.ptex` materials** (`www.materialmaker.org/api/getMaterials`) and fetches single `.ptex` graphs on demand (for direct PBR map extraction prefer `ambientcg`, `polyhaven`, or `o3d engines run pbr`). |
 | `khronos` | `models` | No | `CC0` / `CC-BY-4.0` | Indexes `KhronosGroup/glTF-Sample-Assets` `model-index.json` and downloads individual PBR `.glb` showcase/conformance models on demand. |
 | `matsynth` | `materials`, `textures` | No | Mixed (recorded per asset) | Queries Hugging Face `gvecchio/MatSynth` datasets-server and downloads available PBR map channels (`albedo`, `normal`, `roughness`, `metallic`, `displacement`). |
 | `openvdb` | `vdb` | No | `CC-BY-SA-3.0` | ASWF OpenVDB reference smoke, fire, explosion, cloud, and SDF volumes. |
@@ -28,7 +28,7 @@ This catalog documents the verified open-source 3D projects, zero-auth free onli
 
 | Project | Repository | Role in Omni3D Pipeline | Integration Status |
 |---|---|---|---|
-| **Hunyuan3D-2 / 2.1** | `Tencent-Hunyuan/Hunyuan3D-2` / `Hunyuan3D-2.1` | Image-to-3D DiT shape generation + `Hunyuan3D-Paint` multi-view PBR texture synthesis (albedo, roughness, metallic) | **Shape ready locally** (`hunyuan3d`); pair with `Material Maker` / `pbr_extractor` or `Hunyuan3D-Paint` for textured hero assets |
+| **Hunyuan3D-2 / 2.1** | `Tencent-Hunyuan/Hunyuan3D-2` / `Hunyuan3D-2.1` | Image-to-3D DiT shape generation + `Hunyuan3D-Paint` multi-view PBR texture synthesis (albedo, roughness, metallic) | **Shape ready locally** (`hunyuan3d`); pair with `pbr_extractor` (`o3d engines run pbr`) + `o3d hub` CC0 PBR for textured hero assets |
 | **TRELLIS / TRELLIS.2** | `microsoft/TRELLIS` / `microsoft/TRELLIS.2` | Native sparse-voxel O-Voxel image-to-3D generating clean geometry + full PBR channels (Base Color, Roughness, Metallic, Alpha) | Tracked in `o3d.foundry` (`trellis` slot) |
 | **PartCrafter** | `wgsxm/PartCrafter` | Structured part-level 3D generation producing seam-separated movable sub-parts | Tracked in `o3d.foundry` (`partcrafter` slot) |
 | **UniRig** | `VAST-AI-Research/UniRig` | SIGGRAPH autoregressive skeleton & skinning-weight predictor ("One Model to Rig Them All") trained on Rig-XL | Recommended next install for D3 automated character rigging |

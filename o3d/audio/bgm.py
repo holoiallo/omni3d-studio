@@ -263,12 +263,28 @@ def align_events_to_bpm(
 
 
 def detect_bgm_drop_and_beats(wav_path: str | Path, *, bpm_hint: float | None = None) -> dict[str, Any]:
-    """Analyze a BGM WAV file to detect strongest energy drop timestamp and estimated BPM."""
-    import soundfile as sf
-
+    """Analyze a BGM WAV file to detect strongest energy drop timestamp and estimated BPM (with stdlib wave fallback)."""
     src = Path(wav_path).expanduser().resolve()
-    audio, sr = sf.read(str(src), always_2d=True)
-    mono = audio.mean(axis=1).astype(np.float64)
+    try:
+        import soundfile as sf
+
+        audio, sr = sf.read(str(src), always_2d=True)
+        mono = audio.mean(axis=1).astype(np.float64)
+    except ImportError:
+        import wave
+
+        with wave.open(str(src), "rb") as wf:
+            sr = wf.getframerate()
+            n_ch = wf.getnchannels()
+            sw = wf.getsampwidth()
+            raw = wf.readframes(wf.getnframes())
+        if sw == 2:
+            arr = np.frombuffer(raw, dtype=np.int16).astype(np.float64) / 32768.0
+        elif sw == 4:
+            arr = np.frombuffer(raw, dtype=np.int32).astype(np.float64) / 2147483648.0
+        else:
+            arr = (np.frombuffer(raw, dtype=np.uint8).astype(np.float64) - 128.0) / 128.0
+        mono = arr.reshape(-1, n_ch).mean(axis=1) if n_ch > 1 else arr
     duration_s = len(mono) / float(sr)
 
     hop = max(256, int(sr * 0.02))
